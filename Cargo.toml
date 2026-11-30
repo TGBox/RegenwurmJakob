@@ -1,0 +1,17 @@
+[package]
+name = "RegenwurmJakob"
+version = "0.1.0"
+edition = "2021"
+description = "A Rust based adaptation of Earthworm Jim."
+authors = ["Daniel Rösch <daniel.roesch91@gmail.com>"]
+license = "MIT"
+
+[dependencies]
+macroquad = "0.4"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
