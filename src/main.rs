@@ -1,6 +1,12 @@
-mod game;
+//! Macroquad entry point: window configuration, input polling, game loop, audio sync, and rendering.
 
-use game::{GameState, CONTROLS_HINT, PLAYER_SIZE, WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+mod assets;
+mod game;
+mod render;
+
+use assets::AssetManager;
+use game::constants::{WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+use game::{GameScreen, GameState, InputState};
 use macroquad::prelude::*;
 
 fn window_conf() -> Conf {
@@ -14,52 +20,90 @@ fn window_conf() -> Conf {
     }
 }
 
+fn gather_input() -> InputState {
+    let jump_held = is_key_down(KeyCode::Space)
+        || is_key_down(KeyCode::Z)
+        || is_key_down(KeyCode::Y)
+        || is_key_down(KeyCode::K);
+    let jump_pressed = is_key_pressed(KeyCode::Space)
+        || is_key_pressed(KeyCode::Z)
+        || is_key_pressed(KeyCode::Y)
+        || is_key_pressed(KeyCode::K);
+    let jump_released = is_key_released(KeyCode::Space)
+        || is_key_released(KeyCode::Z)
+        || is_key_released(KeyCode::Y)
+        || is_key_released(KeyCode::K);
+
+    InputState {
+        left: is_key_down(KeyCode::A) || is_key_down(KeyCode::Left),
+        right: is_key_down(KeyCode::D) || is_key_down(KeyCode::Right),
+        up: is_key_down(KeyCode::W) || is_key_down(KeyCode::Up),
+        down: is_key_down(KeyCode::S) || is_key_down(KeyCode::Down),
+        up_pressed: is_key_pressed(KeyCode::W) || is_key_pressed(KeyCode::Up),
+        down_pressed: is_key_pressed(KeyCode::S) || is_key_pressed(KeyCode::Down),
+        jump_held,
+        jump_pressed,
+        jump_released,
+        shoot_held: is_key_down(KeyCode::X)
+            || is_key_down(KeyCode::J)
+            || is_key_down(KeyCode::LeftControl)
+            || is_key_down(KeyCode::RightControl),
+        shoot_pressed: is_key_pressed(KeyCode::X)
+            || is_key_pressed(KeyCode::J)
+            || is_key_pressed(KeyCode::LeftControl)
+            || is_key_pressed(KeyCode::RightControl),
+        mega_pressed: is_key_pressed(KeyCode::U)
+            || is_key_pressed(KeyCode::V)
+            || is_key_pressed(KeyCode::LeftShift)
+            || is_key_pressed(KeyCode::RightShift),
+        whip_pressed: is_key_pressed(KeyCode::E)
+            || is_key_pressed(KeyCode::C)
+            || is_key_pressed(KeyCode::L),
+        pause_pressed: is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P),
+        confirm_pressed: is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space),
+        restart_pressed: is_key_pressed(KeyCode::R),
+    }
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
-    let mut state = GameState::new(WINDOW_WIDTH as f32 / 2.0, WINDOW_HEIGHT as f32 / 2.0);
-    let bg_color = Color::from_rgba(26, 27, 38, 255);
-    let player_color = Color::from_rgba(122, 162, 247, 255);
-    let text_color = Color::from_rgba(192, 202, 245, 255);
+    let mut assets = AssetManager::load().await;
+    let mut state = GameState::new();
 
     loop {
-        if is_key_pressed(KeyCode::Escape) {
+        if is_key_pressed(KeyCode::F11) {
+            set_fullscreen(state.display.toggle_fullscreen());
+        }
+        if is_key_pressed(KeyCode::F10) {
+            state.display.toggle_retro_4_3();
+        }
+        if is_key_pressed(KeyCode::F9) {
+            state.display.toggle_crt_scanlines();
+        }
+        if is_key_pressed(KeyCode::M) {
+            state.display.toggle_muted();
+        }
+
+        let input = gather_input();
+        state.step(get_frame_time(), &input);
+
+        if state.request_fullscreen_toggle {
+            state.request_fullscreen_toggle = false;
+            set_fullscreen(state.display.toggle_fullscreen());
+        }
+        if state.should_exit {
             break;
         }
-        if is_key_pressed(KeyCode::F11) {
-            set_fullscreen(state.toggle_fullscreen());
+
+        let events = state.drain_events();
+        assets.handle_events(&events, state.display.muted);
+        assets.sync_bgm(state.screen, state.boss.active, state.display.muted);
+
+        if state.screen == GameScreen::Title && is_key_pressed(KeyCode::Q) {
+            break;
         }
 
-        let mut dir_x = 0.0_f32;
-        let mut dir_y = 0.0_f32;
-        if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) {
-            dir_x -= 1.0;
-        }
-        if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) {
-            dir_x += 1.0;
-        }
-        if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) {
-            dir_y -= 1.0;
-        }
-        if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) {
-            dir_y += 1.0;
-        }
-
-        let half = PLAYER_SIZE / 2.0;
-        let max_x = (screen_width() - half).max(half);
-        let max_y = (screen_height() - half).max(half);
-        state.move_player(dir_x, dir_y, get_frame_time(), half, max_x, half, max_y);
-
-        clear_background(bg_color);
-        draw_rectangle(
-            state.player_x - half,
-            state.player_y - half,
-            PLAYER_SIZE,
-            PLAYER_SIZE,
-            player_color,
-        );
-        draw_text("Willkommen bei RegenwurmJakob!", 24.0, 40.0, 28.0, WHITE);
-        draw_text(CONTROLS_HINT, 24.0, 72.0, 20.0, text_color);
-
+        render::draw_frame(&state, &assets);
         next_frame().await;
     }
 }

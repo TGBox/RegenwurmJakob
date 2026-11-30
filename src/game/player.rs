@@ -1,0 +1,292 @@
+//! Player entity state, 8-way aiming, whip combat, swing pendulum, and health/ammo logic.
+
+use super::constants::{
+    HURT_DURATION, INVULN_DURATION, MAX_SUPER_HEALTH, PLASMA_REGEN_CAP, PLAYER_CROUCH_HEIGHT,
+    PLAYER_HEIGHT, PLAYER_WIDTH, START_HEALTH, START_LIVES, WHIP_ACTIVE_END, WHIP_ACTIVE_START,
+    WHIP_DURATION, WHIP_REACH,
+};
+use super::math::{approach, Rect, Vec2};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Facing {
+    Left,
+    Right,
+}
+
+impl Facing {
+    pub fn sign(self) -> f32 {
+        match self {
+            Facing::Left => -1.0,
+            Facing::Right => 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AimDir {
+    Right,
+    UpRight,
+    Up,
+    UpLeft,
+    Left,
+    DownLeft,
+    Down,
+    DownRight,
+}
+
+impl AimDir {
+    /// Returns the normalized direction vector corresponding to this 8-way aim direction.
+    pub fn vector(self) -> Vec2 {
+        const DIAG: f32 = std::f32::consts::FRAC_1_SQRT_2;
+        match self {
+            AimDir::Right => Vec2::new(1.0, 0.0),
+            AimDir::UpRight => Vec2::new(DIAG, -DIAG),
+            AimDir::Up => Vec2::new(0.0, -1.0),
+            AimDir::UpLeft => Vec2::new(-DIAG, -DIAG),
+            AimDir::Left => Vec2::new(-1.0, 0.0),
+            AimDir::DownLeft => Vec2::new(-DIAG, DIAG),
+            AimDir::Down => Vec2::new(0.0, 1.0),
+            AimDir::DownRight => Vec2::new(DIAG, DIAG),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerAnimState {
+    Idle,
+    Run,
+    Jump,
+    Fall,
+    Helicopter,
+    Crouch,
+    Whip,
+    WhipSwing,
+    Hurt,
+    Dead,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WhipSwing {
+    pub hook_index: usize,
+    pub rope_len: f32,
+    /// Angle in radians measured downward from the hook (`0.0` = straight down, `+PI/2` = right).
+    pub angle: f32,
+    pub angular_vel: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Player {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub facing: Facing,
+    pub aim_dir: AimDir,
+    pub on_ground: bool,
+    pub crouching: bool,
+    pub helicopter_active: bool,
+    pub coyote_timer: f32,
+    pub jump_buffer_timer: f32,
+    pub drop_through_timer: f32,
+    pub shoot_cooldown: f32,
+    pub mega_cooldown: f32,
+    pub whip_timer: f32,
+    pub whip_cooldown: f32,
+    pub whip_hit_used: bool,
+    pub swing: Option<WhipSwing>,
+    pub swing_cooldown: f32,
+    pub health: i32,
+    pub lives: i32,
+    pub plasma_ammo: f32,
+    pub mega_ammo: u32,
+    pub invuln_timer: f32,
+    pub hurt_timer: f32,
+    pub anim_state: PlayerAnimState,
+    pub anim_time: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub muzzle_flash_timer: f32,
+}
+
+impl Player {
+    pub fn new(spawn: Vec2) -> Self {
+        Self {
+            pos: spawn,
+            vel: Vec2::zero(),
+            facing: Facing::Right,
+            aim_dir: AimDir::Right,
+            on_ground: false,
+            crouching: false,
+            helicopter_active: false,
+            coyote_timer: 0.0,
+            jump_buffer_timer: 0.0,
+            drop_through_timer: 0.0,
+            shoot_cooldown: 0.0,
+            mega_cooldown: 0.0,
+            whip_timer: 0.0,
+            whip_cooldown: 0.0,
+            whip_hit_used: false,
+            swing: None,
+            swing_cooldown: 0.0,
+            health: START_HEALTH,
+            lives: START_LIVES,
+            plasma_ammo: PLASMA_REGEN_CAP as f32,
+            mega_ammo: 3,
+            invuln_timer: 0.0,
+            hurt_timer: 0.0,
+            anim_state: PlayerAnimState::Idle,
+            anim_time: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            muzzle_flash_timer: 0.0,
+        }
+    }
+
+    /// Resets transient combat/physics state when respawning at a checkpoint while preserving lives.
+    pub fn respawn_at(&mut self, spawn: Vec2) {
+        self.pos = spawn;
+        self.vel = Vec2::zero();
+        self.facing = Facing::Right;
+        self.aim_dir = AimDir::Right;
+        self.on_ground = false;
+        self.crouching = false;
+        self.helicopter_active = false;
+        self.coyote_timer = 0.0;
+        self.jump_buffer_timer = 0.0;
+        self.drop_through_timer = 0.0;
+        self.whip_timer = 0.0;
+        self.whip_cooldown = 0.0;
+        self.swing = None;
+        self.health = START_HEALTH;
+        self.plasma_ammo = self.plasma_ammo.max(PLASMA_REGEN_CAP as f32);
+        self.invuln_timer = INVULN_DURATION;
+        self.hurt_timer = 0.0;
+        self.anim_state = PlayerAnimState::Idle;
+        self.scale_x = 1.0;
+        self.scale_y = 1.0;
+    }
+
+    pub fn current_height(&self) -> f32 {
+        if self.crouching {
+            PLAYER_CROUCH_HEIGHT
+        } else {
+            PLAYER_HEIGHT
+        }
+    }
+
+    pub fn hitbox(&self) -> Rect {
+        let h = self.current_height();
+        let y_offset = PLAYER_HEIGHT - h;
+        Rect::new(self.pos.x, self.pos.y + y_offset, PLAYER_WIDTH, h)
+    }
+
+    pub fn center(&self) -> Vec2 {
+        self.hitbox().center()
+    }
+
+    /// Computes 8-way aim direction from movement input, ground state, and facing.
+    pub fn resolve_aim_dir(move_x: i8, move_y: i8, on_ground: bool, facing: Facing) -> AimDir {
+        match (move_x, move_y) {
+            (0, -1) => AimDir::Up,
+            (1, -1) => AimDir::UpRight,
+            (-1, -1) => AimDir::UpLeft,
+            (1, 1) => AimDir::DownRight,
+            (-1, 1) => AimDir::DownLeft,
+            (0, 1) => {
+                if on_ground {
+                    match facing {
+                        Facing::Right => AimDir::Right,
+                        Facing::Left => AimDir::Left,
+                    }
+                } else {
+                    AimDir::Down
+                }
+            }
+            (1, 0) => AimDir::Right,
+            (-1, 0) => AimDir::Left,
+            _ => match facing {
+                Facing::Right => AimDir::Right,
+                Facing::Left => AimDir::Left,
+            },
+        }
+    }
+
+    pub fn muzzle_position(&self) -> Vec2 {
+        let c = self.hitbox().center();
+        let dir = self.aim_dir.vector();
+        Vec2::new(c.x + dir.x * 16.0, c.y - 4.0 + dir.y * 14.0)
+    }
+
+    /// Returns the active whip attack hitbox during the strike window.
+    pub fn whip_hitbox(&self) -> Option<Rect> {
+        if self.whip_timer <= 0.0 || self.swing.is_some() {
+            return None;
+        }
+        let elapsed = WHIP_DURATION - self.whip_timer;
+        if !(WHIP_ACTIVE_START..=WHIP_ACTIVE_END).contains(&elapsed) {
+            return None;
+        }
+        let body = self.hitbox();
+        let x = match self.facing {
+            Facing::Right => body.right() - 4.0,
+            Facing::Left => body.x - WHIP_REACH + 4.0,
+        };
+        Some(Rect::new(x, body.y + 4.0, WHIP_REACH, 24.0))
+    }
+
+    /// Applies damage if the player is vulnerable; returns `true` when hit.
+    pub fn take_damage(&mut self, amount: i32, knockback_dir: f32) -> bool {
+        if self.invuln_timer > 0.0 || self.health <= 0 {
+            return false;
+        }
+        self.health = (self.health - amount).max(0);
+        self.invuln_timer = INVULN_DURATION;
+        self.hurt_timer = HURT_DURATION;
+        self.swing = None;
+        self.helicopter_active = false;
+        self.whip_timer = 0.0;
+        let dir = if knockback_dir >= 0.0 { 1.0 } else { -1.0 };
+        self.vel = Vec2::new(dir * 165.0, -230.0);
+        self.on_ground = false;
+        self.scale_x = 1.28;
+        self.scale_y = 0.75;
+        true
+    }
+
+    /// Restores suit health up to `cap` (either 100% standard or 200% super atom).
+    pub fn heal(&mut self, amount: i32, cap: i32) {
+        let clamped_cap = cap.min(MAX_SUPER_HEALTH);
+        if self.health < clamped_cap {
+            self.health = (self.health + amount).min(clamped_cap);
+        }
+    }
+
+    /// Updates visual squash-and-stretch spring recovery and animation state.
+    pub fn update_visual_state(&mut self, dt: f32) {
+        self.scale_x = approach(self.scale_x, 1.0, 5.5 * dt);
+        self.scale_y = approach(self.scale_y, 1.0, 5.5 * dt);
+        self.anim_time += dt;
+
+        self.anim_state = if self.health <= 0 {
+            PlayerAnimState::Dead
+        } else if self.hurt_timer > 0.0 {
+            PlayerAnimState::Hurt
+        } else if self.swing.is_some() {
+            PlayerAnimState::WhipSwing
+        } else if self.whip_timer > 0.0 {
+            PlayerAnimState::Whip
+        } else if self.helicopter_active {
+            PlayerAnimState::Helicopter
+        } else if !self.on_ground {
+            if self.vel.y < 0.0 {
+                PlayerAnimState::Jump
+            } else {
+                PlayerAnimState::Fall
+            }
+        } else if self.crouching {
+            PlayerAnimState::Crouch
+        } else if self.vel.x.abs() > 14.0 {
+            PlayerAnimState::Run
+        } else {
+            PlayerAnimState::Idle
+        };
+    }
+}

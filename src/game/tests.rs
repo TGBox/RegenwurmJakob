@@ -1,0 +1,652 @@
+use super::boss::{BossPhase, BossStepSignal};
+use super::constants::{
+    FIXED_DT, HELI_MAX_FALL_SPEED, JUMP_VELOCITY, PLAYER_HEIGHT, TIRE_BOUNCE_VEL,
+    TIRE_SUPER_BOUNCE_VEL,
+};
+use super::entities::{CatapultState, CompactorState, EnemyKind, Pickup, PickupKind};
+use super::math::{Rect, Vec2};
+use super::player::{AimDir, Facing, Player};
+use super::{GameEvent, GameScreen, GameState, InputState};
+
+fn step_seconds(state: &mut GameState, seconds: f32, input: &InputState) {
+    let steps = (seconds / FIXED_DT).round() as usize;
+    for _ in 0..steps {
+        state.step_fixed(FIXED_DT, input);
+    }
+}
+
+#[test]
+fn test_platformer_jump_coyote_buffer_and_variable_height() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    // Settle onto ground.
+    step_seconds(&mut state, 0.25, &InputState::default());
+    assert!(state.player.on_ground);
+
+    // Jump press initiates upward velocity.
+    let mut jump_in = InputState {
+        jump_pressed: true,
+        jump_held: true,
+        ..Default::default()
+    };
+    state.step_fixed(FIXED_DT, &jump_in);
+    assert!(state.player.vel.y < -600.0);
+    assert!(!state.player.on_ground);
+
+    // Releasing jump early cuts upward velocity.
+    jump_in.jump_pressed = false;
+    jump_in.jump_held = false;
+    jump_in.jump_released = true;
+    let vel_before_cut = state.player.vel.y;
+    state.step_fixed(FIXED_DT, &jump_in);
+    assert!(state.player.vel.y > vel_before_cut * 0.6);
+
+    // Coyote time: simulate just stepping off ledge with coyote_timer > 0.
+    state.player.on_ground = false;
+    state.player.vel.y = 0.0;
+    state.player.coyote_timer = 0.08;
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            jump_pressed: true,
+            jump_held: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.vel.y <= JUMP_VELOCITY + 50.0);
+
+    // Jump buffer: press jump slightly above ground, then land.
+    state.player.on_ground = false;
+    state.player.coyote_timer = 0.0;
+    state.player.pos = Vec2::new(120.0, 860.0 - PLAYER_HEIGHT - 3.0);
+    state.player.vel = Vec2::new(0.0, 260.0);
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            jump_pressed: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(&mut state, 0.08, &InputState::default());
+    assert!(state.player.vel.y < 0.0);
+}
+
+#[test]
+fn test_one_way_platform_landing_and_drop_through() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    // Place player right above the Zone 1 one-way girder at x=540..700, y=712 (860 - 148).
+    let plat_y = 860.0 - 148.0;
+    state.player.pos = Vec2::new(580.0, plat_y - PLAYER_HEIGHT - 6.0);
+    state.player.vel = Vec2::new(0.0, 180.0);
+
+    step_seconds(&mut state, 0.2, &InputState::default());
+    assert!(state.player.on_ground);
+    assert!((state.player.hitbox().bottom() - plat_y).abs() < 1.0);
+
+    // Press Down + Jump to drop through one-way platform.
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            down: true,
+            jump_pressed: true,
+            jump_held: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(
+        &mut state,
+        0.25,
+        &InputState {
+            down: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.pos.y > plat_y);
+}
+
+#[test]
+fn test_helicopter_head_glide_caps_fall_speed() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.pos = Vec2::new(120.0, 300.0);
+    state.player.on_ground = false;
+    state.player.vel.y = 220.0;
+
+    step_seconds(
+        &mut state,
+        0.35,
+        &InputState {
+            jump_held: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.helicopter_active);
+    assert!(state.player.vel.y <= HELI_MAX_FALL_SPEED + 1.0);
+}
+
+#[test]
+fn test_eight_way_aim_and_plasma_regen() {
+    assert_eq!(
+        Player::resolve_aim_dir(0, -1, true, Facing::Right),
+        AimDir::Up
+    );
+    assert_eq!(
+        Player::resolve_aim_dir(1, -1, true, Facing::Right),
+        AimDir::UpRight
+    );
+    assert_eq!(
+        Player::resolve_aim_dir(-1, -1, false, Facing::Left),
+        AimDir::UpLeft
+    );
+    assert_eq!(
+        Player::resolve_aim_dir(0, 1, false, Facing::Right),
+        AimDir::Down
+    );
+    assert_eq!(
+        Player::resolve_aim_dir(0, 1, true, Facing::Left),
+        AimDir::Left
+    );
+
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.plasma_ammo = 10.0;
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            up: true,
+            right: true,
+            shoot_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.projectiles.len(), 1);
+    assert!(state.projectiles[0].vel.x > 0.0 && state.projectiles[0].vel.y < 0.0);
+    assert!(state.player.plasma_ammo < 10.0);
+
+    // Let plasma regenerate over 1 second.
+    let ammo_after_shot = state.player.plasma_ammo;
+    step_seconds(&mut state, 1.0, &InputState::default());
+    assert!(state.player.plasma_ammo > ammo_after_shot + 10.0);
+}
+
+#[test]
+fn test_mega_plasma_fires_and_consumes_ammo() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let initial_mega = state.player.mega_ammo;
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            mega_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.player.mega_ammo, initial_mega - 1);
+    assert_eq!(state.projectiles.len(), 1);
+    assert_eq!(state.projectiles[0].damage, 5);
+}
+
+#[test]
+fn test_whip_attack_damages_enemy() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    step_seconds(&mut state, 0.2, &InputState::default());
+    let enemy_start_hp = state.level.enemies[0].hp;
+    state.level.enemies[0].pos = Vec2::new(state.player.pos.x + 54.0, state.player.pos.y + 4.0);
+    state.level.enemies[0].vel = Vec2::zero();
+
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(&mut state, 0.12, &InputState::default());
+    assert!(
+        !state.level.enemies[0].alive || state.level.enemies[0].hp < enemy_start_hp,
+        "Whip should damage or defeat adjacent enemy"
+    );
+}
+
+#[test]
+fn test_whip_swing_latch_pendulum_and_release_jump() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    // Place Jim just below/left of the first WhipHook at (2290, 860 - 175 = 685).
+    let hook = state.level.whip_hooks[0].pos;
+    state.player.pos = Vec2::new(hook.x - 45.0, hook.y + 52.0);
+    state.player.on_ground = false;
+
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.swing.is_some());
+    assert!(state.drain_events().contains(&GameEvent::WhipLatch));
+
+    step_seconds(
+        &mut state,
+        0.25,
+        &InputState {
+            right: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.swing.is_some());
+
+    // Jump releases swing with upward boost.
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            jump_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.swing.is_none());
+    assert!(state.player.vel.y < -150.0);
+}
+
+#[test]
+fn test_tire_stack_bounce_and_super_bounce() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let tire = state.level.tire_stacks[0].rect;
+    state.player.pos = Vec2::new(tire.x + 10.0, tire.y - PLAYER_HEIGHT - 2.0);
+    state.player.vel = Vec2::new(0.0, 200.0);
+    state.player.on_ground = false;
+
+    step_seconds(&mut state, 0.05, &InputState::default());
+    assert!(state.player.vel.y <= TIRE_BOUNCE_VEL + 120.0);
+    assert!(state.level.tire_stacks[0].compression > 0.0);
+
+    // Super bounce when jump is buffered.
+    state.player.pos = Vec2::new(tire.x + 10.0, tire.y - PLAYER_HEIGHT - 2.0);
+    state.player.vel = Vec2::new(0.0, 200.0);
+    state.player.jump_buffer_timer = 0.1;
+    step_seconds(&mut state, 0.04, &InputState::default());
+    assert!(state.player.vel.y <= TIRE_SUPER_BOUNCE_VEL + 140.0);
+}
+
+#[test]
+fn test_cow_catapult_sequence_launches_cow() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let pulley = state.level.cow_catapult.pulley_rect;
+    state.player.pos = Vec2::new(pulley.x - 60.0, pulley.y);
+    state.player.facing = Facing::Right;
+
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            shoot_pressed: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(&mut state, 1.0, &InputState::default());
+    assert!(state.cow_launched);
+    assert!(matches!(
+        state.level.cow_catapult.state,
+        CatapultState::CowLaunching | CatapultState::CowInOrbit
+    ));
+    assert!(state.drain_events().contains(&GameEvent::CowLaunched));
+}
+
+#[test]
+fn test_checkpoint_activation_and_respawn() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let cp = state.level.checkpoints[0].pos;
+    state.player.pos = cp;
+
+    step_seconds(&mut state, 0.05, &InputState::default());
+    assert!(state.level.checkpoints[0].activated);
+    assert!((state.current_checkpoint.x - cp.x).abs() < 1.0);
+
+    // Kill player -> respawns at checkpoint with 2 lives left.
+    state.player.health = 0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert_eq!(state.player.lives, 2);
+    assert_eq!(state.screen, GameScreen::Playing);
+    assert!((state.player.pos.x - cp.x).abs() < 1.0);
+}
+
+#[test]
+fn test_compactor_cycles_and_crushes_player() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let mut saw_slam = false;
+    for _ in 0..350 {
+        if state.level.compactors[0].update(FIXED_DT) {
+            saw_slam = true;
+        }
+    }
+    assert!(saw_slam);
+    state.level.compactors[0].state = CompactorState::Hold;
+    let head = state.level.compactors[0].current_head_rect();
+    state.player.pos = Vec2::new(head.x + 10.0, head.y + 4.0);
+    state.player.invuln_timer = 0.0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.player.health < 100);
+}
+
+#[test]
+fn test_moving_platform_carries_standing_player() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let mp = &state.level.moving_platforms[0];
+    let start_x = mp.pos.x + 20.0;
+    state.player.pos = Vec2::new(start_x, mp.pos.y - PLAYER_HEIGHT);
+    state.player.on_ground = true;
+    state.player.vel = Vec2::zero();
+
+    step_seconds(&mut state, 0.5, &InputState::default());
+    assert!(state.player.pos.x > start_x + 30.0);
+}
+
+#[test]
+fn test_pickups_apply_all_effects() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.health = 50;
+    state.player.plasma_ammo = 20.0;
+    let base_mega = state.player.mega_ammo;
+    let base_lives = state.player.lives;
+
+    let p = state.player.center();
+    state.level.pickups = vec![
+        Pickup::new(p, PickupKind::Atom, 0.0),
+        Pickup::new(p, PickupKind::PlasmaCell, 0.0),
+        Pickup::new(p, PickupKind::MegaPlasmaPack, 0.0),
+        Pickup::new(p, PickupKind::ExtraLife, 0.0),
+        Pickup::new(p, PickupKind::SuperAtom, 0.0),
+    ];
+    state.step_fixed(FIXED_DT, &InputState::default());
+
+    assert!(state.player.health > 100);
+    assert!(state.player.plasma_ammo >= 70.0);
+    assert_eq!(state.player.mega_ammo, base_mega + 5);
+    assert_eq!(state.player.lives, base_lives + 1);
+}
+
+#[test]
+fn test_chuck_boss_phases_defeat_and_cow_finale_level_clear() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    // Move player past boss_trigger_x.
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 30.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.step_fixed(FIXED_DT, &InputState::default());
+
+    assert!(state.boss_arena_locked);
+    assert!(state.boss.active);
+    assert_eq!(state.boss.phase, BossPhase::Phase1);
+
+    // Damage through Phase 2 & Phase 3.
+    assert!(!state.boss.take_damage(45));
+    assert_eq!(state.boss.phase, BossPhase::Phase2);
+    assert!(!state.boss.take_damage(30));
+    assert_eq!(state.boss.phase, BossPhase::Phase3);
+
+    // Final blow defeats Chuck -> triggers explosions -> CowOrbitFinale -> LevelClear.
+    let mut projs = Vec::new();
+    assert!(state.boss.take_damage(30));
+    assert_eq!(state.boss.phase, BossPhase::Defeated);
+
+    let mut saw_finale = false;
+    for _ in 0..240 {
+        if state
+            .boss
+            .update(FIXED_DT, state.player.center(), &mut projs)
+            == BossStepSignal::FinaleReady
+        {
+            saw_finale = true;
+            break;
+        }
+    }
+    assert!(saw_finale);
+
+    step_seconds(&mut state, 4.0, &InputState::default());
+    assert_eq!(state.screen, GameScreen::LevelClear);
+}
+
+#[test]
+fn test_game_over_when_zero_lives_remain() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.lives = 1;
+    state.player.health = 0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert_eq!(state.screen, GameScreen::GameOver);
+}
+
+#[test]
+fn test_display_toggles_and_camera_clamping() {
+    let mut state = GameState::new();
+    assert!(state.display.toggle_fullscreen());
+    assert!(state.display.toggle_retro_4_3());
+    assert!(state.display.toggle_crt_scanlines());
+    assert!(state.display.toggle_muted());
+
+    state.camera.add_trauma(0.8);
+    let world = Rect::new(0.0, 0.0, 9600.0, 1080.0);
+    state
+        .camera
+        .update(Vec2::new(10.0, 10.0), Facing::Left, world, 0.05);
+    assert!(state.camera.pos.x >= 0.0);
+    assert!(state.camera.pos.y >= 0.0);
+    assert!(state.camera.trauma < 0.8);
+}
+
+#[test]
+fn test_level_layout_sanity_and_enemy_presence() {
+    let lvl = super::level::LevelData::build_new_junk_city();
+    assert_eq!(lvl.checkpoints.len(), 2);
+    assert!(lvl.tire_stacks.len() >= 3);
+    assert!(lvl.whip_hooks.len() >= 6);
+    assert!(lvl.compactors.len() >= 3);
+    assert!(lvl.moving_platforms.len() >= 2);
+    assert!(lvl.enemies.iter().any(|e| e.kind == EnemyKind::PsychoCrow));
+    assert!(lvl.enemies.iter().any(|e| e.kind == EnemyKind::GuardDog));
+    assert!(lvl.enemies.iter().any(|e| e.kind == EnemyKind::RollingTire));
+}
+
+#[test]
+fn test_whip_deflects_enemy_projectile_and_kills_crow_with_score() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    step_seconds(&mut state, 0.2, &InputState::default());
+
+    state.projectiles.push(super::entities::Projectile {
+        pos: Vec2::new(state.player.pos.x + 56.0, state.player.pos.y + 18.0),
+        vel: Vec2::new(-180.0, 0.0),
+        radius: 8.0,
+        kind: super::entities::ProjectileKind::ChuckFish,
+        damage: 15,
+        from_player: false,
+        lifetime: 2.0,
+        gravity_scale: 0.0,
+        alive: true,
+    });
+
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(&mut state, 0.1, &InputState::default());
+    assert!(state.projectiles[0].from_player);
+    assert!(state.projectiles[0].vel.x > 0.0);
+
+    // Defeat a PsychoCrow with Mega Plasma -> awards score & increments kill counter.
+    let crow = state
+        .level
+        .enemies
+        .iter_mut()
+        .find(|e| e.kind == EnemyKind::PsychoCrow)
+        .expect("crow exists");
+    crow.pos = Vec2::new(state.player.pos.x + 80.0, state.player.pos.y + 8.0);
+    crow.vel = Vec2::zero();
+
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            mega_pressed: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(&mut state, 0.2, &InputState::default());
+    assert!(state.enemies_defeated >= 1);
+    assert!(state.score >= 150);
+}
+
+#[test]
+fn test_menu_navigation_and_frame_dt_accumulator() {
+    let mut state = GameState::new();
+    assert_eq!(state.screen, GameScreen::Title);
+
+    // Navigate to Controls and back.
+    state.step(
+        0.016,
+        &InputState {
+            down_pressed: true,
+            ..Default::default()
+        },
+    );
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Controls);
+
+    state.step(
+        0.016,
+        &InputState {
+            pause_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Title);
+
+    // Select Start New Game.
+    state.menu_cursor = 0;
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Playing);
+
+    // Verify high-framerate (0.002s) latched jump press isn't dropped across tiny frames.
+    step_seconds(&mut state, 0.25, &InputState::default());
+    state.step(
+        0.002,
+        &InputState {
+            jump_pressed: true,
+            jump_held: true,
+            ..Default::default()
+        },
+    );
+    state.step(
+        0.010,
+        &InputState {
+            jump_held: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.vel.y < -500.0);
+
+    // Pause and resume.
+    state.step(
+        0.016,
+        &InputState {
+            pause_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Paused);
+    state.step(
+        0.016,
+        &InputState {
+            pause_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Playing);
+}
+
+#[test]
+fn test_solid_wall_and_no_floor_tunneling() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    step_seconds(
+        &mut state,
+        1.0,
+        &InputState {
+            left: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.pos.x >= 0.0);
+
+    state.player.pos = Vec2::new(150.0, 100.0);
+    state.player.vel = Vec2::new(0.0, 600.0);
+    step_seconds(&mut state, 2.0, &InputState::default());
+    assert!(state.player.on_ground);
+    assert!((state.player.hitbox().bottom() - 860.0).abs() < 1.0);
+}
+
+#[test]
+fn test_guard_dog_chases_player_on_same_elevation() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let dog_idx = state
+        .level
+        .enemies
+        .iter()
+        .position(|e| e.kind == EnemyKind::GuardDog)
+        .expect("guard dog should exist");
+    let dog_pos = state.level.enemies[dog_idx].pos;
+    state.player.pos = Vec2::new(dog_pos.x + 120.0, dog_pos.y - 10.0);
+    step_seconds(&mut state, 0.25, &InputState::default());
+    assert!(state.level.enemies[dog_idx].vel.x.abs() > 100.0);
+}
+
+#[test]
+fn test_chuck_boss_attacks_spawn_projectiles() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 40.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.player.invuln_timer = 10.0;
+    step_seconds(&mut state, 3.2, &InputState::default());
+    assert!(state.boss.active);
+    assert!(
+        !state.projectiles.is_empty(),
+        "Chuck should spawn projectiles after intro and patrol"
+    );
+}
+
+#[test]
+fn test_retro_4_3_updates_camera_view_width() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.display.toggle_retro_4_3();
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert_eq!(state.camera.view_size.x, super::constants::RETRO_4_3_WIDTH);
+}
