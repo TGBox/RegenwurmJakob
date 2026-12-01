@@ -1243,7 +1243,7 @@ fn test_snot_a_problem_jim_cord_snap_reduces_life_and_game_over() {
 }
 
 #[test]
-fn test_full_five_stage_campaign_progression_to_campaign_clear() {
+fn test_full_eight_stage_campaign_progression_to_campaign_clear() {
     use super::level::StageId;
 
     let mut state = GameState::new();
@@ -1259,6 +1259,9 @@ fn test_full_five_stage_campaign_progression_to_campaign_clear() {
         StageId::WhatTheHeck,
         StageId::DownTheTubes,
         StageId::SnotAProblem,
+        StageId::LevelFive,
+        StageId::ForPetesSake,
+        StageId::Buttville,
     ] {
         state.score = 1000;
         state.screen = GameScreen::LevelClear;
@@ -1266,19 +1269,351 @@ fn test_full_five_stage_campaign_progression_to_campaign_clear() {
         state.step(0.016, &confirm);
         assert_eq!(state.current_stage, expected_next);
     }
-    assert_eq!(state.screen, GameScreen::SnotAProblem);
-    assert_eq!(state.campaign_score, 4000);
+    assert_eq!(state.screen, GameScreen::Playing);
+    assert_eq!(state.campaign_score, 7000);
 
-    // Win final Major Mucus round in campaign mode -> CampaignClear!
-    state.snot_duel.round = 3;
-    state.snot_duel.mucus_cord_hp = 20;
-    state.snot_duel.mucus_invuln_timer = 0.0;
-    state.snot_duel.mucus_x = state.snot_duel.right_wall_x - 16.0;
-    state.snot_duel.mucus_vx = 180.0;
-    state.step(0.02, &InputState::default());
+    // Defeat Queen Slug-for-a-Butt in Buttville in campaign mode -> CampaignClear!
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 40.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.player.invuln_timer = 15.0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    state.score = 3500;
+    assert!(state.boss.take_damage(200));
+    step_seconds(&mut state, 4.8, &InputState::default());
 
     assert_eq!(state.screen, GameScreen::CampaignClear);
-    assert!(state.save_data.completed_stages[4]);
-    assert!(state.campaign_score > 4000);
+    assert!(state.save_data.completed_stages[7]);
+    assert!(state.campaign_score >= 10500);
     assert!(!state.save_data.high_scores.is_empty());
+}
+
+#[test]
+fn test_whip_swing_latches_from_zone2_ledge_and_clears_first_electric_pit() {
+    let mut state = GameState::new();
+    state.start_new_game();
+
+    // Exact Zone 2 scenario from user video: standing on ledge before first electric scrap pit.
+    state.player.pos = Vec2::new(2132.0, 796.0 - PLAYER_HEIGHT);
+    state.player.on_ground = true;
+    state.player.facing = super::player::Facing::Right;
+
+    // Even while standing on ground near the edge, whip latches right onto Hook 1!
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        state.player.swing.is_some(),
+        "Jim must latch onto Hook 1 from Zone 2 ledge"
+    );
+
+    // Panic double-tap immediately does NOT drop Jim into the pit during hold grace period.
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        state.player.swing.is_some(),
+        "Immediate double-tap must not drop Jim during hold grace period"
+    );
+
+    // Swinging right and jumping carries Jim cleanly past Hook 1 over the electric pit.
+    step_seconds(
+        &mut state,
+        0.35,
+        &InputState {
+            right: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.center().x > 2240.0);
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            jump_pressed: true,
+            right: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.swing.is_none());
+    assert!(state.player.vel.x > 80.0);
+    assert!(state.player.vel.y < -150.0);
+}
+
+#[test]
+fn test_whip_hold_auto_latches_in_midair_when_entering_hook_range() {
+    let mut state = GameState::new();
+    state.start_new_game();
+
+    // Jump off Zone 2 ledge slightly out of hook range while holding E.
+    let hook = state.level.whip_hooks[0].pos;
+    state.player.pos = Vec2::new(hook.x - 190.0, hook.y + 40.0);
+    state.player.vel = Vec2::new(235.0, -40.0);
+    state.player.on_ground = false;
+
+    let hold_input = InputState {
+        right: true,
+        whip_held: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 0.25, &hold_input);
+    assert!(
+        state.player.swing.is_some(),
+        "Holding whip while flying into hook range should auto-latch"
+    );
+}
+
+#[test]
+fn test_level_five_layout_hamster_mount_and_professor_chicken_boss() {
+    use super::boss::{BossKind, BossPhase};
+    use super::entities::{EnemyKind, ProjectileKind};
+    use super::level::{HazardKind, StageId, StageTheme};
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::LevelFive, false);
+    assert_eq!(state.level.theme, StageTheme::Laboratory);
+    assert_eq!(state.boss.kind, BossKind::ProfessorChicken);
+    assert!(!state.level.dark_zones.is_empty());
+    assert!(state
+        .level
+        .hazards
+        .iter()
+        .any(|h| h.kind == HazardKind::AcidVat));
+    assert!(state
+        .level
+        .enemies
+        .iter()
+        .any(|e| e.kind == EnemyKind::LabMutant));
+    assert!(state
+        .level
+        .enemies
+        .iter()
+        .any(|e| e.kind == EnemyKind::Eyeball));
+
+    // Stepping onto HamsterMount mounts Pocket-Hamster & enables trampling enemies!
+    let mount_rect = state
+        .level
+        .hamster_mounts
+        .iter()
+        .find(|m| m.mount)
+        .expect("Level 5 needs entry HamsterMount")
+        .rect;
+    state.player.pos = Vec2::new(mount_rect.x + 4.0, mount_rect.y);
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.player.on_hamster);
+
+    // Boss fires AcidBlob projectiles and transitions through phases cleanly.
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 40.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.player.invuln_timer = 15.0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.boss.active);
+    step_seconds(&mut state, 2.5, &InputState::default());
+    assert!(state
+        .projectiles
+        .iter()
+        .any(|p| p.kind == ProjectileKind::AcidBlob));
+    assert!(state.boss.take_damage(150));
+    assert_eq!(state.boss.phase, BossPhase::Defeated);
+}
+
+#[test]
+fn test_for_petes_sake_peter_whip_launch_monster_rage_and_house_clear() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::ForPetesSake, false);
+    assert!(state.peter_puppy.is_some());
+
+    // Whipping Peter launches him up/forward and emits PeterWhipped.
+    let peter_pos = state.peter_puppy.as_ref().expect("peter exists").pos;
+    state.player.pos = Vec2::new(peter_pos.x - 28.0, peter_pos.y - 10.0);
+    state.player.facing = super::player::Facing::Right;
+    state.player.whip_cooldown = 0.0;
+    state.events.clear();
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    step_seconds(&mut state, 0.08, &InputState::default());
+    let peter = state.peter_puppy.as_ref().expect("peter still exists");
+    assert!(peter.vel.y < -150.0);
+    assert!(state.events.contains(&GameEvent::PeterWhipped));
+
+    // Peter touching a MeteorCrater hazard triggers Monster-Pete rage!
+    let haz = state.level.hazards[0].rect;
+    if let Some(p) = &mut state.peter_puppy {
+        p.monster_timer = 0.0;
+        p.pos = Vec2::new(haz.x + 20.0, haz.y - 10.0);
+    }
+    state.events.clear();
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.events.contains(&GameEvent::PeterMonster));
+    assert!(
+        state
+            .peter_puppy
+            .as_ref()
+            .expect("peter exists")
+            .monster_timer
+            > 0.0
+    );
+
+    // Reaching Peter's doghouse clears the stage cleanly!
+    if let Some(p) = &mut state.peter_puppy {
+        p.monster_timer = 0.0;
+        p.pos.x = p.house_x + 4.0;
+        p.pos.y = 860.0 - p.size.y;
+    }
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert_eq!(state.screen, GameScreen::LevelClear);
+    assert!(state.save_data.completed_stages[6]);
+}
+
+#[test]
+fn test_buttville_layout_and_queen_slug_for_a_butt_final_boss() {
+    use super::boss::BossKind;
+    use super::entities::EnemyKind;
+    use super::level::{HazardKind, StageId, StageTheme};
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::Buttville, false);
+    assert_eq!(state.level.theme, StageTheme::Buttville);
+    assert_eq!(state.boss.kind, BossKind::QueenSlugForAButt);
+    assert!(state
+        .level
+        .hazards
+        .iter()
+        .any(|h| h.kind == HazardKind::HiveThorns));
+    assert!(state
+        .level
+        .enemies
+        .iter()
+        .any(|e| e.kind == EnemyKind::HiveWasp));
+}
+
+#[test]
+fn test_settings_menu_difficulty_volume_control_scheme_and_f5_reload_toast() {
+    use super::save::{ControlScheme, Difficulty};
+
+    let mut state = GameState::new();
+    state.screen = GameScreen::Title;
+    state.menu_cursor = 4; // EINSTELLUNGEN
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Settings);
+
+    // Change Difficulty: Normal -> Hard
+    state.step(
+        0.016,
+        &InputState {
+            right_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.save_data.settings.difficulty, Difficulty::Hard);
+    assert!(state.save_dirty);
+
+    // Move to SFX volume and decrease 80 -> 70
+    state.step(
+        0.016,
+        &InputState {
+            down_pressed: true,
+            ..Default::default()
+        },
+    );
+    state.step(
+        0.016,
+        &InputState {
+            left_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.save_data.settings.sfx_volume, 70);
+
+    // Move to BGM volume and increase 50 -> 60
+    state.step(
+        0.016,
+        &InputState {
+            down_pressed: true,
+            ..Default::default()
+        },
+    );
+    state.step(
+        0.016,
+        &InputState {
+            right_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.save_data.settings.bgm_volume, 60);
+
+    // Move to ControlScheme and cycle Standard -> ClassicArrows
+    state.step(
+        0.016,
+        &InputState {
+            down_pressed: true,
+            ..Default::default()
+        },
+    );
+    state.step(
+        0.016,
+        &InputState {
+            right_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        state.save_data.settings.control_scheme,
+        ControlScheme::ClassicArrows
+    );
+
+    // Row 4 triggers asset hot-reload request!
+    state.step(
+        0.016,
+        &InputState {
+            down_pressed: true,
+            ..Default::default()
+        },
+    );
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.request_asset_reload);
+
+    // Toast expires cleanly after duration elapses.
+    state.show_toast("ASSETS NEU GELADEN!", 0.1);
+    assert!(state.toast_message.is_some());
+    for _ in 0..4 {
+        state.step(0.04, &InputState::default());
+    }
+    assert!(state.toast_message.is_none());
+
+    // Hard difficulty scales starting lives to 2 and increases incoming damage!
+    state.start_new_game();
+    assert_eq!(state.player.lives, 2);
+    let hurt_hp_before = state.player.health;
+    state.damage_player(15, -1.0);
+    assert_eq!(hurt_hp_before - state.player.health, 21);
 }

@@ -27,10 +27,11 @@ use constants::{
     PLAYER_WIDTH, RETRO_4_3_WIDTH, RISE_GRAVITY, START_LIVES, TIRE_BOUNCE_VEL,
     TIRE_SUPER_BOUNCE_VEL, UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY, VARIABLE_JUMP_CUT,
     VIRTUAL_WIDTH, WHIP_COOLDOWN, WHIP_DAMAGE, WHIP_DURATION, WHIP_SWING_COOLDOWN,
-    WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY, WHIP_SWING_LATCH_RADIUS, WHIP_SWING_PUMP,
+    WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY, WHIP_SWING_LATCH_RADIUS, WHIP_SWING_MIN_HOLD_TIME,
+    WHIP_SWING_PUMP,
 };
 use effects::{EffectsState, ParticleKind};
-use entities::{EnemyKind, PickupKind, Projectile, ProjectileKind};
+use entities::{EnemyKind, PeterPuppy, PickupKind, Projectile, ProjectileKind};
 use level::{LevelData, PlatformKind, StageId};
 use math::{approach, Rect, Vec2};
 use player::{Facing, Player, WhipSwing};
@@ -43,6 +44,7 @@ pub enum GameScreen {
     LevelSelect,
     HighScores,
     Controls,
+    Settings,
     Playing,
     AndyAsteroids,
     SnotAProblem,
@@ -78,6 +80,9 @@ pub enum GameEvent {
     RaceFinished,
     SubBump,
     BungeeSnap,
+    PeterWhipped,
+    PeterMonster,
+    AssetReloaded,
     MenuMove,
     MenuSelect,
 }
@@ -124,6 +129,8 @@ pub struct InputState {
     pub right: bool,
     pub up: bool,
     pub down: bool,
+    pub left_pressed: bool,
+    pub right_pressed: bool,
     pub up_pressed: bool,
     pub down_pressed: bool,
     pub jump_held: bool,
@@ -132,6 +139,7 @@ pub struct InputState {
     pub shoot_held: bool,
     pub shoot_pressed: bool,
     pub mega_pressed: bool,
+    pub whip_held: bool,
     pub whip_pressed: bool,
     pub pause_pressed: bool,
     pub confirm_pressed: bool,
@@ -147,10 +155,13 @@ impl InputState {
         self.down |= other.down;
         self.jump_held |= other.jump_held;
         self.shoot_held |= other.shoot_held;
+        self.whip_held |= other.whip_held;
         self.merge_latched(other);
     }
 
     fn merge_latched(&mut self, other: &Self) {
+        self.left_pressed |= other.left_pressed;
+        self.right_pressed |= other.right_pressed;
         self.up_pressed |= other.up_pressed;
         self.down_pressed |= other.down_pressed;
         self.jump_pressed |= other.jump_pressed;
@@ -164,6 +175,8 @@ impl InputState {
     }
 
     fn consume_edges(&mut self) {
+        self.left_pressed = false;
+        self.right_pressed = false;
         self.up_pressed = false;
         self.down_pressed = false;
         self.jump_pressed = false;
@@ -189,6 +202,7 @@ pub struct GameState {
     pub cow_finale: CowOrbitFinale,
     pub andy_race: AndyAsteroidsState,
     pub snot_duel: SnotAProblemState,
+    pub peter_puppy: Option<PeterPuppy>,
     pub camera: GameCamera,
     pub effects: EffectsState,
     pub projectiles: Vec<Projectile>,
@@ -204,9 +218,12 @@ pub struct GameState {
     pub current_checkpoint: Vec2,
     pub boss_arena_locked: bool,
     pub paused_from_screen: GameScreen,
+    pub settings_return_screen: GameScreen,
     pub menu_cursor: usize,
     pub should_exit: bool,
     pub request_fullscreen_toggle: bool,
+    pub request_asset_reload: bool,
+    pub toast_message: Option<(String, f32)>,
     pub sim_time: f32,
     accumulator: f32,
     latched_input: InputState,
@@ -231,6 +248,7 @@ impl GameState {
             cow_finale: CowOrbitFinale::new(),
             andy_race: AndyAsteroidsState::new(),
             snot_duel: SnotAProblemState::new(),
+            peter_puppy: None,
             camera,
             effects: EffectsState::new(),
             projectiles: Vec::new(),
@@ -246,9 +264,12 @@ impl GameState {
             current_checkpoint,
             boss_arena_locked: false,
             paused_from_screen: GameScreen::Playing,
+            settings_return_screen: GameScreen::Title,
             menu_cursor: 0,
             should_exit: false,
             request_fullscreen_toggle: false,
+            request_asset_reload: false,
+            toast_message: None,
             sim_time: 0.0,
             accumulator: 0.0,
             latched_input: InputState::default(),
@@ -256,7 +277,11 @@ impl GameState {
         }
     }
 
-    /// Starts the full 3-stage campaign from Level 1 (New Junk City).
+    pub fn show_toast(&mut self, msg: impl Into<String>, secs: f32) {
+        self.toast_message = Some((msg.into(), secs.max(0.1)));
+    }
+
+    /// Starts the full 8-stage campaign from Level 1 (New Junk City).
     pub fn start_new_game(&mut self) {
         self.campaign_mode = true;
         self.campaign_score = 0;
@@ -265,10 +290,11 @@ impl GameState {
 
     /// Loads a specific stage; when `carry_campaign` is true, keeps remaining player lives & score.
     pub fn start_stage(&mut self, stage: StageId, carry_campaign: bool) {
+        let difficulty_lives = self.save_data.settings.difficulty.start_lives().max(1);
         let prev_lives = if carry_campaign {
             self.player.lives.max(1)
         } else {
-            START_LIVES
+            difficulty_lives.max(START_LIVES - 3 + difficulty_lives)
         };
         let prev_mega = if carry_campaign {
             self.player.mega_ammo
@@ -286,18 +312,31 @@ impl GameState {
         self.score = 0;
         self.enemies_defeated = 0;
         self.cow_launched = false;
+        self.peter_puppy = None;
 
         match stage {
-            StageId::NewJunkCity | StageId::WhatTheHeck | StageId::DownTheTubes => {
+            StageId::NewJunkCity
+            | StageId::WhatTheHeck
+            | StageId::DownTheTubes
+            | StageId::LevelFive
+            | StageId::ForPetesSake
+            | StageId::Buttville => {
                 self.level = match stage {
                     StageId::NewJunkCity => LevelData::build_new_junk_city(),
                     StageId::WhatTheHeck => LevelData::build_what_the_heck(),
                     StageId::DownTheTubes => LevelData::build_down_the_tubes(),
+                    StageId::LevelFive => LevelData::build_level_five(),
+                    StageId::ForPetesSake => LevelData::build_for_petes_sake(),
+                    StageId::Buttville => LevelData::build_buttville(),
                     StageId::AndyAsteroids | StageId::SnotAProblem => unreachable!(),
                 };
                 self.player = Player::new(self.level.player_spawn);
                 self.player.lives = prev_lives;
                 self.player.mega_ammo = prev_mega;
+                if let Some((peter_pos, house_x)) = self.level.peter_spawn {
+                    self.peter_puppy =
+                        Some(PeterPuppy::new(peter_pos.x, peter_pos.y + 28.0, house_x));
+                }
                 self.boss = self.level.initial_boss.clone();
                 self.cow_finale = CowOrbitFinale::new();
                 self.camera = GameCamera::new(self.player.center());
@@ -362,12 +401,19 @@ impl GameState {
     /// Advances menus or fixed-timestep gameplay using `dt` in seconds.
     pub fn step(&mut self, dt: f32, input: &InputState) {
         let clamped_dt = dt.clamp(0.0, MAX_FRAME_DT);
+        if let Some((_, remaining)) = &mut self.toast_message {
+            *remaining -= clamped_dt;
+            if *remaining <= 0.0 {
+                self.toast_message = None;
+            }
+        }
 
         match self.screen {
             GameScreen::Title => self.step_title_menu(input),
             GameScreen::LevelSelect => self.step_level_select(input),
             GameScreen::HighScores => self.step_high_scores(input),
             GameScreen::Controls => self.step_controls_screen(input),
+            GameScreen::Settings => self.step_settings_menu(input),
             GameScreen::Paused => self.step_pause_menu(input),
             GameScreen::GameOver | GameScreen::LevelClear | GameScreen::CampaignClear => {
                 self.step_end_screen(input)
@@ -447,12 +493,7 @@ impl GameState {
                     }
                     if self.snot_duel.finished {
                         self.record_run(true);
-                        if self.campaign_mode {
-                            self.campaign_score += self.score;
-                            self.screen = GameScreen::CampaignClear;
-                        } else {
-                            self.screen = GameScreen::LevelClear;
-                        }
+                        self.screen = GameScreen::LevelClear;
                         self.menu_cursor = 0;
                         break;
                     }
@@ -490,7 +531,7 @@ impl GameState {
     }
 
     fn step_title_menu(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 6;
+        const ITEM_COUNT: usize = 7;
         if input.up_pressed {
             self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
             self.events.push(GameEvent::MenuMove);
@@ -516,20 +557,25 @@ impl GameState {
                     self.menu_cursor = 0;
                 }
                 3 => self.screen = GameScreen::Controls,
-                4 => self.request_fullscreen_toggle = true,
+                4 => {
+                    self.settings_return_screen = GameScreen::Title;
+                    self.screen = GameScreen::Settings;
+                    self.menu_cursor = 0;
+                }
+                5 => self.request_fullscreen_toggle = true,
                 _ => self.should_exit = true,
             }
         }
     }
 
     fn step_level_select(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 6; // 5 stages + Back
+        let item_count = StageId::ALL.len() + 1; // 8 stages + Back
         if input.up_pressed {
-            self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
+            self.menu_cursor = (self.menu_cursor + item_count - 1) % item_count;
             self.events.push(GameEvent::MenuMove);
         }
         if input.down_pressed {
-            self.menu_cursor = (self.menu_cursor + 1) % ITEM_COUNT;
+            self.menu_cursor = (self.menu_cursor + 1) % item_count;
             self.events.push(GameEvent::MenuMove);
         }
         if input.pause_pressed {
@@ -567,8 +613,80 @@ impl GameState {
         }
     }
 
+    fn step_settings_menu(&mut self, input: &InputState) {
+        const ITEM_COUNT: usize = 6;
+        if input.pause_pressed {
+            self.screen = self.settings_return_screen;
+            self.menu_cursor = 0;
+            self.events.push(GameEvent::MenuSelect);
+            return;
+        }
+        if input.up_pressed {
+            self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
+            self.events.push(GameEvent::MenuMove);
+        }
+        if input.down_pressed {
+            self.menu_cursor = (self.menu_cursor + 1) % ITEM_COUNT;
+            self.events.push(GameEvent::MenuMove);
+        }
+
+        let delta: i8 = if input.left_pressed {
+            -1
+        } else if input.right_pressed || input.confirm_pressed {
+            1
+        } else {
+            0
+        };
+        if delta != 0 {
+            self.events.push(GameEvent::MenuSelect);
+            match self.menu_cursor {
+                0 => {
+                    self.save_data.settings.difficulty =
+                        self.save_data.settings.difficulty.cycle(delta);
+                    self.save_dirty = true;
+                }
+                1 => {
+                    let cur = self.save_data.settings.sfx_volume as i16;
+                    let step = if input.left_pressed { -10 } else { 10 };
+                    self.save_data.settings.sfx_volume =
+                        if input.confirm_pressed && !input.right_pressed && cur >= 100 {
+                            0
+                        } else {
+                            (cur + step).clamp(0, 100) as u8
+                        };
+                    self.save_dirty = true;
+                }
+                2 => {
+                    let cur = self.save_data.settings.bgm_volume as i16;
+                    let step = if input.left_pressed { -10 } else { 10 };
+                    self.save_data.settings.bgm_volume =
+                        if input.confirm_pressed && !input.right_pressed && cur >= 100 {
+                            0
+                        } else {
+                            (cur + step).clamp(0, 100) as u8
+                        };
+                    self.save_dirty = true;
+                }
+                3 => {
+                    self.save_data.settings.control_scheme =
+                        self.save_data.settings.control_scheme.cycle(delta);
+                    self.save_dirty = true;
+                }
+                4 if input.confirm_pressed => {
+                    self.request_asset_reload = true;
+                    self.events.push(GameEvent::AssetReloaded);
+                }
+                5 if input.confirm_pressed => {
+                    self.screen = self.settings_return_screen;
+                    self.menu_cursor = 0;
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn step_pause_menu(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 5;
+        const ITEM_COUNT: usize = 6;
         let resume_screen = self.paused_from_screen;
         if input.pause_pressed {
             self.screen = resume_screen;
@@ -588,8 +706,13 @@ impl GameState {
             match self.menu_cursor {
                 0 => self.screen = resume_screen,
                 1 => self.reset_level(),
-                2 => self.request_fullscreen_toggle = true,
-                3 => {
+                2 => {
+                    self.settings_return_screen = GameScreen::Paused;
+                    self.screen = GameScreen::Settings;
+                    self.menu_cursor = 0;
+                }
+                3 => self.request_fullscreen_toggle = true,
+                4 => {
                     self.display.toggle_muted();
                 }
                 _ => {
@@ -663,6 +786,7 @@ impl GameState {
         self.update_pickups_and_checkpoints(dt);
         self.update_projectiles(dt);
         self.update_enemies(dt);
+        self.update_peter_puppy(dt);
         self.update_boss_and_finale(dt);
         self.handle_player_death_check();
     }
@@ -742,14 +866,13 @@ impl GameState {
             };
         }
 
-        // Whip strike OR Hook Latch!
+        // Whip strike OR Hook Latch (works from both ground & air!).
         if input.whip_pressed && self.player.hurt_timer <= 0.0 {
-            if self.player.swing.is_some() {
-                self.release_whip_swing(false);
-            } else if !self.player.on_ground
-                && self.player.swing_cooldown <= 0.0
-                && self.try_latch_whip_hook()
-            {
+            if let Some(swing) = self.player.swing {
+                if swing.hold_timer >= WHIP_SWING_MIN_HOLD_TIME {
+                    self.release_whip_swing(false);
+                }
+            } else if self.player.swing_cooldown <= 0.0 && self.try_latch_whip_hook() {
                 self.events.push(GameEvent::WhipLatch);
             } else if self.player.whip_cooldown <= 0.0 {
                 self.player.whip_timer = WHIP_DURATION;
@@ -757,6 +880,16 @@ impl GameState {
                 self.player.whip_hit_used = false;
                 self.events.push(GameEvent::WhipCrack);
             }
+        }
+
+        // Auto-latch if player holds whip OR swings into hook range during whip animation.
+        if self.player.swing.is_none()
+            && self.player.swing_cooldown <= 0.0
+            && self.player.hurt_timer <= 0.0
+            && (input.whip_held || self.player.whip_timer > 0.0)
+            && self.try_latch_whip_hook()
+        {
+            self.events.push(GameEvent::WhipLatch);
         }
 
         if self.player.whip_timer > 0.0 {
@@ -849,7 +982,7 @@ impl GameState {
         let mut best: Option<(usize, f32)> = None;
         for (idx, hook) in self.level.whip_hooks.iter().enumerate() {
             let dist = p_center.distance(hook.pos);
-            if dist <= WHIP_SWING_LATCH_RADIUS && hook.pos.y <= p_center.y + 36.0 {
+            if dist <= WHIP_SWING_LATCH_RADIUS && hook.pos.y <= p_center.y + 42.0 {
                 match best {
                     None => best = Some((idx, dist)),
                     Some((_, best_dist)) if dist < best_dist => best = Some((idx, dist)),
@@ -860,17 +993,24 @@ impl GameState {
 
         if let Some((hook_idx, dist)) = best {
             let hook_pos = self.level.whip_hooks[hook_idx].pos;
-            let rope_len = dist.clamp(46.0, 94.0);
+            let rope_len = dist.clamp(48.0, 126.0);
             let rel = p_center - hook_pos;
             let angle = rel.x.atan2(rel.y).clamp(-1.35, 1.35);
             let tangential_vel = self.player.vel.x * angle.cos() - self.player.vel.y * angle.sin();
-            let angular_vel = (tangential_vel / rope_len).clamp(-6.0, 6.0);
+            let raw_angular = tangential_vel / rope_len;
+            let angular_vel = if raw_angular.abs() < 1.2 {
+                self.player.facing.sign() * 2.4
+            } else {
+                raw_angular.clamp(-6.0, 6.0)
+            };
             self.player.swing = Some(WhipSwing {
                 hook_index: hook_idx,
                 rope_len,
                 angle,
                 angular_vel,
+                hold_timer: 0.0,
             });
+            self.player.on_ground = false;
             self.player.helicopter_active = false;
             self.player.crouching = false;
             self.player.whip_timer = 0.0;
@@ -888,7 +1028,7 @@ impl GameState {
             self.player.vel.y = if with_jump_boost {
                 (vy.min(-180.0) - 210.0).max(JUMP_VELOCITY * 1.05)
             } else {
-                vy.min(120.0)
+                vy.min(-120.0)
             };
             self.player.swing_cooldown = WHIP_SWING_COOLDOWN;
             if with_jump_boost {
@@ -905,10 +1045,11 @@ impl GameState {
             return;
         }
         if let Some(mut swing) = self.player.swing {
+            swing.hold_timer += dt;
             let hook_pos = self.level.whip_hooks[swing.hook_index].pos;
             // Up/Down climbs up or lowers down the whip rope!
             if move_y != 0 {
-                swing.rope_len = (swing.rope_len + (move_y as f32) * 85.0 * dt).clamp(38.0, 100.0);
+                swing.rope_len = (swing.rope_len + (move_y as f32) * 85.0 * dt).clamp(38.0, 128.0);
             }
             let angular_acc = -(WHIP_SWING_GRAVITY / swing.rope_len) * swing.angle.sin()
                 + (move_x as f32) * WHIP_SWING_PUMP;
@@ -961,7 +1102,8 @@ impl GameState {
                 && self.player.coyote_timer > 0.0
                 && self.player.hurt_timer <= 0.0
             {
-                self.player.vel.y = JUMP_VELOCITY;
+                let jump_mult = if self.player.on_hamster { 1.12 } else { 1.0 };
+                self.player.vel.y = JUMP_VELOCITY * jump_mult;
                 self.player.on_ground = false;
                 self.player.crouching = false;
                 self.player.coyote_timer = 0.0;
@@ -990,6 +1132,8 @@ impl GameState {
         if self.player.hurt_timer <= 0.0 {
             let speed_mult = if self.player.crouching {
                 PLAYER_CROUCH_SPEED_MULT
+            } else if self.player.on_hamster {
+                1.45
             } else {
                 1.0
             };
@@ -1273,6 +1417,25 @@ impl GameState {
                     );
                     self.events.push(GameEvent::PickupCollected);
                 }
+            }
+        }
+
+        // Pocket-Hamster Mount Docks (Level 5).
+        for dock in &mut self.level.hamster_mounts {
+            if !dock.used && p_box.intersects(dock.rect) {
+                dock.used = true;
+                self.player.on_hamster = dock.mount;
+                self.effects.spawn_floating_text(
+                    self.player.center(),
+                    if dock.mount {
+                        "TASCHEN-HAMSTER!"
+                    } else {
+                        "HAMSTER VERLASSEN"
+                    },
+                    [255, 215, 110],
+                    1.1,
+                );
+                self.events.push(GameEvent::CheckpointActivated);
             }
         }
 
@@ -1586,9 +1749,11 @@ impl GameState {
     fn update_enemies(&mut self, dt: f32) {
         let player_center = self.player.center();
         let player_box = self.player.hitbox();
+        let on_hamster = self.player.on_hamster;
         let mut contact_damage_dir = None;
         let mut new_projectiles: Vec<Projectile> = Vec::new();
         let mut fired_fireball = false;
+        let mut trampled_hits: Vec<(Vec2, u32, bool)> = Vec::new();
 
         for enemy in &mut self.level.enemies {
             if !enemy.alive {
@@ -1737,15 +1902,95 @@ impl GameState {
                         Facing::Left
                     };
                 }
+                EnemyKind::LabMutant => {
+                    if (enemy.center().x - player_center.x).abs() < 230.0 {
+                        let chase_dir = if player_center.x >= enemy.center().x {
+                            1.0
+                        } else {
+                            -1.0
+                        };
+                        enemy.vel.x = chase_dir * 125.0;
+                    } else if enemy.pos.x <= enemy.patrol_min_x {
+                        enemy.vel.x = 68.0;
+                    } else if enemy.pos.x >= enemy.patrol_max_x {
+                        enemy.vel.x = -68.0;
+                    }
+                    enemy.pos.x = (enemy.pos.x + enemy.vel.x * dt)
+                        .clamp(enemy.patrol_min_x, enemy.patrol_max_x);
+                    let hop = (enemy.state_timer * 4.5).sin().abs() * 14.0;
+                    enemy.pos.y = enemy.home_pos.y - hop;
+                    enemy.facing = if enemy.vel.x >= 0.0 {
+                        Facing::Right
+                    } else {
+                        Facing::Left
+                    };
+                }
+                EnemyKind::Eyeball => {
+                    if enemy.pos.x <= enemy.patrol_min_x {
+                        enemy.vel.x = 75.0;
+                    } else if enemy.pos.x >= enemy.patrol_max_x {
+                        enemy.vel.x = -75.0;
+                    }
+                    enemy.pos.x += enemy.vel.x * dt;
+                    enemy.pos.y = enemy.home_pos.y + (enemy.state_timer * 3.2).sin() * 16.0;
+                    enemy.facing = if player_center.x >= enemy.center().x {
+                        Facing::Right
+                    } else {
+                        Facing::Left
+                    };
+                    if enemy.center().distance(player_center) < 330.0
+                        && enemy.attack_cooldown <= 0.0
+                    {
+                        enemy.attack_cooldown = 2.0;
+                        let dir = (player_center - enemy.center()).normalized_or_zero();
+                        new_projectiles.push(Projectile {
+                            pos: enemy.center() + dir * 16.0,
+                            vel: Vec2::new(dir.x * 230.0, dir.y * 180.0 - 40.0),
+                            radius: 7.5,
+                            kind: ProjectileKind::AcidBlob,
+                            damage: 15,
+                            from_player: false,
+                            lifetime: 2.8,
+                            gravity_scale: 0.18,
+                            alive: true,
+                        });
+                    }
+                }
+                EnemyKind::HiveWasp => {
+                    let dist = enemy.center().distance(player_center);
+                    if dist < 240.0 {
+                        let dir = (player_center - enemy.center()).normalized_or_zero();
+                        enemy.vel = dir * 175.0;
+                        enemy.pos += enemy.vel * dt;
+                    } else {
+                        if enemy.pos.x <= enemy.patrol_min_x {
+                            enemy.vel.x = 88.0;
+                        } else if enemy.pos.x >= enemy.patrol_max_x {
+                            enemy.vel.x = -88.0;
+                        }
+                        enemy.pos.x += enemy.vel.x * dt;
+                        enemy.pos.y = enemy.home_pos.y + (enemy.state_timer * 4.2).sin() * 20.0;
+                    }
+                    enemy.facing = if enemy.vel.x >= 0.0 {
+                        Facing::Right
+                    } else {
+                        Facing::Left
+                    };
+                }
             }
 
-            if player_box.intersects(enemy.bounds()) && contact_damage_dir.is_none() {
-                let dir = if player_center.x < enemy.center().x {
-                    -1.0
-                } else {
-                    1.0
-                };
-                contact_damage_dir = Some(dir);
+            if player_box.intersects(enemy.bounds()) {
+                if on_hamster {
+                    let killed = enemy.damage(3);
+                    trampled_hits.push((enemy.center(), enemy.score_value, killed));
+                } else if contact_damage_dir.is_none() {
+                    let dir = if player_center.x < enemy.center().x {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    contact_damage_dir = Some(dir);
+                }
             }
         }
 
@@ -1754,9 +1999,151 @@ impl GameState {
             self.events.push(GameEvent::FireballFired);
         }
 
+        for (center, score_value, killed) in trampled_hits {
+            self.on_enemy_damaged(center, score_value, killed);
+        }
+
         if let Some(dir) = contact_damage_dir {
             self.damage_player(15, dir);
         }
+    }
+
+    fn update_peter_puppy(&mut self, dt: f32) {
+        let mut peter = match self.peter_puppy.take() {
+            Some(p) => p,
+            None => return,
+        };
+        if peter.reached_house {
+            self.peter_puppy = Some(peter);
+            return;
+        }
+
+        peter.whip_cooldown = (peter.whip_cooldown - dt).max(0.0);
+        peter.attack_cooldown = (peter.attack_cooldown - dt).max(0.0);
+
+        if peter.monster_timer > 0.0 {
+            peter.monster_timer = (peter.monster_timer - dt).max(0.0);
+            let p_center = self.player.center();
+            let chase_dir = if p_center.x >= peter.center().x {
+                1.0
+            } else {
+                -1.0
+            };
+            peter.vel.x = approach(peter.vel.x, chase_dir * 205.0, 720.0 * dt);
+            if peter.on_ground {
+                peter.vel.y = -320.0;
+                peter.on_ground = false;
+            }
+            peter.vel.y = (peter.vel.y + 980.0 * dt).min(540.0);
+            peter.pos += peter.vel * dt;
+
+            for plat in &self.level.platforms {
+                if peter.bounds().intersects(plat.rect) && peter.vel.y >= 0.0 {
+                    peter.pos.y = plat.rect.y - peter.size.y;
+                    peter.vel.y = 0.0;
+                    peter.on_ground = true;
+                }
+            }
+
+            if peter.bounds().intersects(self.player.hitbox()) && peter.attack_cooldown <= 0.0 {
+                peter.attack_cooldown = 0.85;
+                self.damage_player(20, chase_dir);
+            }
+
+            if peter.monster_timer <= 0.0 {
+                peter.pos = peter.safe_pos;
+                peter.vel = Vec2::new(74.0, 0.0);
+                peter.on_ground = true;
+            }
+            self.peter_puppy = Some(peter);
+            return;
+        }
+
+        // Check whip launch by Jim over craters & obstacles!
+        if peter.whip_cooldown <= 0.0 {
+            if let Some(whip_box) = self.player.whip_hitbox() {
+                if whip_box.intersects(peter.bounds()) {
+                    peter.whip_cooldown = 0.45;
+                    peter.vel = Vec2::new(225.0, -420.0);
+                    peter.on_ground = false;
+                    self.score += 150;
+                    self.effects.spawn_floating_text(
+                        peter.center(),
+                        "WUFF! +150",
+                        [255, 225, 120],
+                        0.85,
+                    );
+                    self.events.push(GameEvent::PeterWhipped);
+                }
+            }
+        }
+
+        if peter.on_ground {
+            peter.vel.x = approach(peter.vel.x, 74.0, 420.0 * dt);
+        }
+        peter.vel.y = (peter.vel.y + 980.0 * dt).min(560.0);
+        peter.pos += peter.vel * dt;
+        peter.on_ground = false;
+        let p_rect = peter.bounds();
+        for plat in &self.level.platforms {
+            if p_rect.intersects(plat.rect)
+                && peter.vel.y >= 0.0
+                && p_rect.bottom() - peter.vel.y * dt <= plat.rect.y + 12.0
+            {
+                peter.pos.y = plat.rect.y - peter.size.y;
+                peter.vel.y = 0.0;
+                peter.on_ground = true;
+                peter.safe_pos = Vec2::new((peter.pos.x - 16.0).max(80.0), peter.pos.y);
+                break;
+            }
+        }
+
+        // Hazard, bottom pit, or living enemy transforms Peter into Monster!
+        let mut hurt_peter = peter.pos.y > self.level.height - 40.0;
+        if !hurt_peter {
+            let cur_bounds = peter.bounds();
+            for haz in &self.level.hazards {
+                if cur_bounds.intersects(haz.rect) {
+                    hurt_peter = true;
+                    break;
+                }
+            }
+            if !hurt_peter {
+                for enemy in &self.level.enemies {
+                    if enemy.alive && cur_bounds.intersects(enemy.bounds()) {
+                        hurt_peter = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if hurt_peter {
+            peter.monster_timer = 2.6;
+            peter.vel.y = -240.0;
+            peter.on_ground = false;
+            self.effects.spawn_floating_text(
+                peter.center(),
+                "GRRR! MONSTER-PETE!",
+                [255, 110, 110],
+                1.2,
+            );
+            self.events.push(GameEvent::PeterMonster);
+            self.peter_puppy = Some(peter);
+            return;
+        }
+
+        if peter.pos.x >= peter.house_x {
+            peter.reached_house = true;
+            self.score += 2500;
+            self.show_toast("PETER GERETTET!", 2.5);
+            self.events.push(GameEvent::BossDefeated);
+            self.record_run(true);
+            self.screen = GameScreen::LevelClear;
+            self.menu_cursor = 0;
+        }
+
+        self.peter_puppy = Some(peter);
     }
 
     fn update_boss_and_finale(&mut self, dt: f32) {
@@ -1918,7 +2305,11 @@ impl GameState {
     }
 
     fn damage_player(&mut self, amount: i32, knockback_dir: f32) -> bool {
-        if self.player.take_damage(amount, knockback_dir) {
+        let scaled_amount = ((amount as f32)
+            * self.save_data.settings.difficulty.damage_multiplier())
+        .round()
+        .max(1.0) as i32;
+        if self.player.take_damage(scaled_amount, knockback_dir) {
             self.camera.add_trauma(0.42);
             self.effects.trigger_hit_stop(0.05);
             self.effects.trigger_flash(0.22);

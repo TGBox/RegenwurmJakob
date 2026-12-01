@@ -49,9 +49,31 @@ pub fn draw_hud_and_screens(
         GameScreen::LevelSelect => draw_level_select_screen(state, assets, view_w),
         GameScreen::HighScores => draw_high_scores_screen(state, assets, view_w),
         GameScreen::Controls => draw_controls_screen(assets, view_w),
+        GameScreen::Settings => draw_settings_screen(state, assets, view_w),
         GameScreen::GameOver => draw_game_over_screen(state, assets, view_w),
         GameScreen::LevelClear => draw_level_clear_screen(state, assets, view_w),
         GameScreen::CampaignClear => draw_campaign_clear_screen(state, assets, view_w),
+    }
+
+    if let Some((msg, _)) = &state.toast_message {
+        let tw = (assets.font.measure_width(msg, 1.05) + 24.0).max(160.0);
+        let tx = (view_w - tw) * 0.5;
+        draw_rectangle(tx, 42.0, tw, 22.0, Color::from_rgba(14, 24, 38, 225));
+        draw_rectangle_lines(
+            tx,
+            42.0,
+            tw,
+            22.0,
+            1.5,
+            Color::from_rgba(115, 255, 145, 255),
+        );
+        assets.font.draw_centered_shadow(
+            msg,
+            view_w * 0.5,
+            48.0,
+            1.05,
+            Color::from_rgba(145, 255, 165, 255),
+        );
     }
 
     if state.display.debug_overlay {
@@ -132,6 +154,9 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         StageId::WhatTheHeck => "WHAT THE HECK?",
         StageId::DownTheTubes => "DOWN THE TUBES",
         StageId::SnotAProblem => "SNOT A PROBLEM",
+        StageId::LevelFive => "LABOR DES PROFESSORS",
+        StageId::ForPetesSake => "FOR PETE'S SAKE!",
+        StageId::Buttville => "BUTTVILLE",
     };
     let zone_label = if compact {
         format!("ZONE {zone}")
@@ -271,6 +296,37 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         );
     }
 
+    if let Some(peter) = &state.peter_puppy {
+        let bar_y = if state.display.muted { 54.0 } else { 38.0 };
+        let pct = (peter.pos.x / peter.house_x.max(1.0)).clamp(0.0, 1.0);
+        let status_txt = if peter.monster_timer > 0.0 {
+            "PETER: MONSTER!"
+        } else {
+            "PETER PUPPY -> HÜTTE"
+        };
+        let status_col = if peter.monster_timer > 0.0 {
+            Color::from_rgba(255, 95, 95, 255)
+        } else {
+            Color::from_rgba(145, 255, 165, 255)
+        };
+        draw_rectangle(
+            6.0,
+            bar_y - 2.0,
+            180.0,
+            22.0,
+            Color::from_rgba(16, 20, 34, 195),
+        );
+        font.draw_text_shadow(status_txt, 10.0, bar_y, 0.88, status_col);
+        draw_rectangle(
+            10.0,
+            bar_y + 11.0,
+            170.0,
+            5.0,
+            Color::from_rgba(34, 38, 52, 255),
+        );
+        draw_rectangle(11.0, bar_y + 12.0, 168.0 * pct, 3.0, status_col);
+    }
+
     if state.boss.active && state.boss.phase != BossPhase::Defeated {
         let bw = 280.0;
         let bx = (view_w - bw) * 0.5;
@@ -286,6 +342,8 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
             BossKind::Chuck => "CHUCK — SCHROTTPLATZ-KÖNIG",
             BossKind::EvilTheCat => "EVIL THE CAT — HÖLLENFÜRST",
             BossKind::MechaFeline => "MECHA-KATZE & BOB DER GOLDFISCH",
+            BossKind::ProfessorChicken => "PROFESSOR CHICKEN — BIO-LABOR",
+            BossKind::QueenSlugForAButt => "QUEEN SLUG-FOR-A-BUTT — FINALE",
         };
         font.draw_centered_shadow(
             boss_title,
@@ -493,6 +551,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         "LEVEL-AUSWAHL",
         "BESTENLISTE",
         "STEUERUNG",
+        "EINSTELLUNGEN",
         if state.display.is_fullscreen {
             "FENSTERMODUS (F11)"
         } else {
@@ -501,7 +560,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         "BEENDEN",
     ];
     for (idx, label) in items.iter().enumerate() {
-        let y = 148.0 + idx as f32 * 23.0;
+        let y = 140.0 + idx as f32 * 21.0;
         let selected = state.menu_cursor == idx;
         let color = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -513,7 +572,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         } else {
             (*label).to_owned()
         };
-        font.draw_centered_shadow(&text, view_w * 0.5, y, 1.35, color);
+        font.draw_centered_shadow(&text, view_w * 0.5, y, 1.25, color);
     }
 
     let info_scale = if view_w < 560.0 { 0.72 } else { 0.92 };
@@ -534,7 +593,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
             assets.external_sprites_loaded, assets.external_audio_loaded
         )
     } else {
-        "MODUS: 16-BIT PROZEDURAL-GRAFIK & SYNTH-AUDIO (F8: INSPEKTOR)".to_owned()
+        "MODUS: 16-BIT PROZEDURAL-GRAFIK & SYNTH-AUDIO (F5: RELOAD • F8: DEBUG)".to_owned()
     };
     font.draw_centered_shadow(
         &asset_info,
@@ -544,7 +603,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         Color::from_rgba(165, 175, 200, 255),
     );
     font.draw_centered_shadow(
-        "F11: VOLLBILD • F10: 4:3 • F9: CRT • F8: DEBUG",
+        "F11: VOLLBILD • F10: 4:3 • F9: CRT • F8: DEBUG • F5: RELOAD",
         view_w * 0.5,
         334.0,
         info_scale,
@@ -563,15 +622,19 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
         Color::from_rgba(10, 12, 24, 225),
     );
     font.draw_centered_shadow(
-        "LEVEL-AUSWAHL",
+        "LEVEL-AUSWAHL (8 STAGES)",
         view_w * 0.5,
-        32.0,
-        1.9,
+        24.0,
+        if compact { 1.45 } else { 1.75 },
         Color::from_rgba(255, 220, 75, 255),
     );
 
+    let col_centers = [view_w * 0.26, view_w * 0.74];
     for (idx, stage) in StageId::ALL.iter().enumerate() {
-        let y = 66.0 + idx as f32 * 40.0;
+        let col_idx = idx / 4;
+        let row_idx = idx % 4;
+        let cx = col_centers[col_idx];
+        let y = 68.0 + row_idx as f32 * 56.0;
         let selected = state.menu_cursor == idx;
         let col = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -588,13 +651,7 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
         } else {
             stage.title_de().to_owned()
         };
-        font.draw_centered_shadow(
-            &title,
-            view_w * 0.5,
-            y,
-            if compact { 1.05 } else { 1.2 },
-            col,
-        );
+        font.draw_centered_shadow(&title, cx, y, if compact { 0.72 } else { 0.88 }, col);
 
         let best_score = state.save_data.best_stage_scores[idx];
         let best_time = match state.save_data.best_stage_times[idx] {
@@ -602,10 +659,10 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
             None => "--:--".to_owned(),
         };
         font.draw_centered_shadow(
-            &format!("{done_tag}  REKORD: {best_score:06}  BESTZEIT: {best_time}"),
-            view_w * 0.5,
-            y + 17.0,
-            if compact { 0.78 } else { 0.9 },
+            &format!("{done_tag} {best_score:06} ({best_time})"),
+            cx,
+            y + 16.0,
+            if compact { 0.65 } else { 0.78 },
             Color::from_rgba(170, 200, 235, 255),
         );
     }
@@ -619,13 +676,65 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
     font.draw_centered_shadow(
         back_text,
         view_w * 0.5,
-        292.0,
+        304.0,
         1.35,
         if back_selected {
             Color::from_rgba(115, 255, 145, 255)
         } else {
             WHITE
         },
+    );
+}
+
+fn draw_settings_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
+    let font = &assets.font;
+    let s = &state.save_data.settings;
+    draw_rectangle(
+        0.0,
+        0.0,
+        view_w,
+        VIRTUAL_HEIGHT,
+        Color::from_rgba(10, 12, 24, 230),
+    );
+    font.draw_centered_shadow(
+        "EINSTELLUNGEN",
+        view_w * 0.5,
+        32.0,
+        1.8,
+        Color::from_rgba(255, 220, 75, 255),
+    );
+
+    let rows = [
+        format!("SCHWIERIGKEIT:  < {} >", s.difficulty.title_de()),
+        format!("SFX-LAUTSTÄRKE: < {}% >", s.sfx_volume),
+        format!("BGM-LAUTSTÄRKE: < {}% >", s.bgm_volume),
+        format!("STEUERUNG:      < {} >", s.control_scheme.title_de()),
+        "ASSETS NEU LADEN (F5)".to_owned(),
+        "ZURÜCK".to_owned(),
+    ];
+    let scale = if view_w < 560.0 { 0.88 } else { 1.1 };
+    for (idx, line) in rows.iter().enumerate() {
+        let y = 92.0 + idx as f32 * 32.0;
+        let selected = state.menu_cursor == idx;
+        let col = if selected {
+            Color::from_rgba(115, 255, 145, 255)
+        } else {
+            WHITE
+        };
+        let display = if selected {
+            format!("> {line} <")
+        } else {
+            line.clone()
+        };
+        font.draw_centered_shadow(&display, view_w * 0.5, y, scale, col);
+    }
+
+    font.draw_centered_shadow(
+        "LINKS/RECHTS: ÄNDERN • ENTER: BESTÄTIGEN • ESC: ZURÜCK",
+        view_w * 0.5,
+        312.0,
+        if view_w < 560.0 { 0.75 } else { 0.92 },
+        Color::from_rgba(165, 195, 225, 255),
     );
 }
 
@@ -663,7 +772,10 @@ fn draw_high_scores_screen(state: &GameState, assets: &AssetManager, view_w: f32
                 1 => "ANDY ASTEROIDS",
                 2 => "WHAT THE HECK?",
                 3 => "DOWN THE TUBES",
-                _ => "SNOT A PROBLEM",
+                4 => "SNOT A PROBLEM",
+                5 => "LEVEL 5: LABOR",
+                6 => "FOR PETE'S SAKE!",
+                _ => "BUTTVILLE",
             };
             let mins = (entry.elapsed_secs as u32) / 60;
             let secs = (entry.elapsed_secs as u32) % 60;
@@ -770,16 +882,16 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
     );
     draw_rectangle(
         view_w * 0.5 - 165.0,
-        74.0,
+        66.0,
         330.0,
-        214.0,
+        232.0,
         Color::from_rgba(24, 28, 44, 240),
     );
     draw_rectangle_lines(
         view_w * 0.5 - 165.0,
-        74.0,
+        66.0,
         330.0,
-        214.0,
+        232.0,
         2.0,
         Color::from_rgba(110, 180, 255, 255),
     );
@@ -787,13 +899,14 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
     font.draw_centered_shadow(
         "PAUSE",
         view_w * 0.5,
-        90.0,
+        82.0,
         2.0,
         Color::from_rgba(255, 220, 75, 255),
     );
     let items = [
         "WEITERSPIELEN",
         "LEVEL NEUSTARTEN",
+        "EINSTELLUNGEN",
         if state.display.is_fullscreen {
             "FENSTERMODUS (F11)"
         } else {
@@ -807,7 +920,7 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
         "HAUPTMENÜ",
     ];
     for (idx, label) in items.iter().enumerate() {
-        let y = 132.0 + idx as f32 * 26.0;
+        let y = 122.0 + idx as f32 * 25.0;
         let selected = state.menu_cursor == idx;
         let color = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -897,6 +1010,9 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
         StageId::WhatTheHeck => "WHAT THE HECK? ABGESCHLOSSEN — EVIL THE CAT BESIEGT!",
         StageId::DownTheTubes => "DOWN THE TUBES ABGESCHLOSSEN — MECHA-KATZE BESIEGT!",
         StageId::SnotAProblem => "SNOT A PROBLEM ABGESCHLOSSEN — MAJOR MUCUS BESIEGT!",
+        StageId::LevelFive => "LABOR DES PROFESSORS — PROFESSOR CHICKEN BESIEGT!",
+        StageId::ForPetesSake => "FOR PETE'S SAKE! — PETER PUPPY SICHER NACH HAUSE!",
+        StageId::Buttville => "BUTTVILLE — QUEEN SLUG-FOR-A-BUTT BESIEGT!",
     };
     font.draw_centered_shadow(
         subtitle,
@@ -956,24 +1072,40 @@ fn draw_campaign_clear_screen(state: &GameState, assets: &AssetManager, view_w: 
         Color::from_rgba(115, 255, 145, 255),
     );
     font.draw_centered_shadow(
-        "ALLE 5 LEVEL & BOSSE GESCHAFFT!",
+        "ALLE 8 LEVEL & QUEEN SLUG-FOR-A-BUTT BESIEGT!",
         view_w * 0.5,
-        96.0,
-        1.2,
+        88.0,
+        if view_w < 560.0 { 0.92 } else { 1.15 },
         Color::from_rgba(255, 225, 95, 255),
+    );
+    assets.draw_sprite(
+        SpriteKey::PrincessWhatsHerName,
+        view_w * 0.5 - 19.0,
+        106.0,
+        38.0,
+        48.0,
+        false,
+        WHITE,
+    );
+    font.draw_centered_shadow(
+        "PRINZESSIN WHAT'S-HER-NAME GERETTET! (MUUUH!)",
+        view_w * 0.5,
+        158.0,
+        1.05,
+        Color::from_rgba(255, 165, 220, 255),
     );
     font.draw_centered_shadow(
         &format!("GESAMTPUNKTE: {:06}", state.campaign_score),
         view_w * 0.5,
-        148.0,
-        1.5,
+        186.0,
+        1.4,
         WHITE,
     );
     font.draw_centered_shadow(
         &format!("VERBLEIBENDE LEBEN: {}", state.player.lives),
         view_w * 0.5,
-        178.0,
-        1.2,
+        212.0,
+        1.15,
         Color::from_rgba(130, 230, 255, 255),
     );
 

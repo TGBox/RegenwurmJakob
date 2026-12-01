@@ -72,6 +72,7 @@ pub struct WhipSwing {
     /// Angle in radians measured downward from the hook (`0.0` = straight down, `+PI/2` = right).
     pub angle: f32,
     pub angular_vel: f32,
+    pub hold_timer: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +109,7 @@ pub struct Player {
     pub sub_oxygen: f32,
     pub sub_hull: f32,
     pub sub_wall_cooldown: f32,
+    pub on_hamster: bool,
 }
 
 impl Player {
@@ -145,6 +147,7 @@ impl Player {
             sub_oxygen: 100.0,
             sub_hull: 100.0,
             sub_wall_cooldown: 0.0,
+            on_hamster: false,
         }
     }
 
@@ -174,6 +177,7 @@ impl Player {
         self.sub_oxygen = 100.0;
         self.sub_hull = 100.0;
         self.sub_wall_cooldown = 0.0;
+        self.on_hamster = false;
     }
 
     pub fn current_height(&self) -> f32 {

@@ -104,7 +104,7 @@
 </head>
 <body>
     <header>
-        <span class="title">REGENWURM JAKOB v0.4.0 (WASM)</span>
+        <span class="title">REGENWURM JAKOB v0.5.0 (WASM)</span>
         <span class="controls">
             WASD/Pfeile: Bewegen • Space/Z: Sprung • X: Blaster • U: Mega • E: Peitsche • F11: Vollbild • M: Ton
         </span>
@@ -118,6 +118,87 @@
     <script src="https://not-fl3.github.io/miniquad-samples/mq_js_bundle.js"></script>
     <script>
         (function () {
+            const SAVE_KEY = "regenwurm_jakob_save_v1";
+            let cachedWasmMemory = null;
+
+            function getMem() {
+                if (cachedWasmMemory) return cachedWasmMemory;
+                if (typeof wasm_memory !== "undefined") return wasm_memory;
+                return null;
+            }
+
+            if (typeof miniquad_add_plugin === "function") {
+                miniquad_add_plugin({
+                    name: "regenwurm_jakob_bridge",
+                    version: "0.5.0",
+                    register_plugin: function (importObject) {
+                        importObject.env.rwj_storage_read = function (ptr, cap) {
+                            const mem = getMem();
+                            if (!mem) return 0;
+                            try {
+                                const text = window.localStorage.getItem(SAVE_KEY);
+                                if (!text) return 0;
+                                const encoded = new TextEncoder().encode(text);
+                                const len = Math.min(encoded.length, cap >>> 0);
+                                const dst = new Uint8Array(mem.buffer, ptr >>> 0, len);
+                                dst.set(encoded.subarray(0, len));
+                                return len;
+                            } catch (_err) {
+                                return 0;
+                            }
+                        };
+
+                        importObject.env.rwj_storage_write = function (ptr, len) {
+                            const mem = getMem();
+                            if (!mem) return;
+                            try {
+                                const view = new Uint8Array(mem.buffer, ptr >>> 0, len >>> 0);
+                                const text = new TextDecoder().decode(view);
+                                window.localStorage.setItem(SAVE_KEY, text);
+                            } catch (_err) {
+                                // Ignore storage quota/privacy-mode errors cleanly.
+                            }
+                        };
+
+                        importObject.env.rwj_gamepad_poll = function () {
+                            if (!navigator.getGamepads) return 0;
+                            const pads = navigator.getGamepads();
+                            let active = null;
+                            for (let i = 0; i < pads.length; i++) {
+                                if (pads[i] && pads[i].connected) {
+                                    active = pads[i];
+                                    break;
+                                }
+                            }
+                            if (!active) return 0;
+
+                            let mask = 1; // connected
+                            const ax = active.axes[0] || 0;
+                            const ay = active.axes[1] || 0;
+                            const dead = 0.25;
+                            const btn = (idx) => !!(active.buttons[idx] && active.buttons[idx].pressed);
+
+                            if (btn(14) || ax < -dead) mask |= 1 << 1; // left
+                            if (btn(15) || ax > dead) mask |= 1 << 2;  // right
+                            if (btn(12) || ay < -dead) mask |= 1 << 3; // up
+                            if (btn(13) || ay > dead) mask |= 1 << 4;  // down
+                            if (btn(0)) mask |= 1 << 5;                // jump (South)
+                            if (btn(2) || btn(7)) mask |= 1 << 6;      // shoot (West / RT)
+                            if (btn(3) || btn(5)) mask |= 1 << 7;      // mega (North / RB)
+                            if (btn(1)) mask |= 1 << 8;                // whip (East)
+                            if (btn(9)) mask |= 1 << 9;                // pause (Start)
+                            if (btn(8)) mask |= 1 << 10;               // restart (Select)
+                            return mask >>> 0;
+                        };
+                    },
+                    on_init: function () {
+                        if (typeof wasm_memory !== "undefined") {
+                            cachedWasmMemory = wasm_memory;
+                        }
+                    },
+                });
+            }
+
             const canvas = document.getElementById("glcanvas");
             const status = document.getElementById("status");
             const fsBtn = document.getElementById("fullscreen-btn");

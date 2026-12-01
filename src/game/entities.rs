@@ -13,6 +13,7 @@ pub enum ProjectileKind {
     Shockwave,
     Fireball,
     Torpedo,
+    AcidBlob,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +43,9 @@ pub enum EnemyKind {
     Snowman,
     DemonImp,
     TubeFish,
+    LabMutant,
+    Eyeball,
+    HiveWasp,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +84,9 @@ impl Enemy {
             EnemyKind::Snowman => (Vec2::new(34.0, 42.0), 6, 300),
             EnemyKind::DemonImp => (Vec2::new(34.0, 28.0), 4, 200),
             EnemyKind::TubeFish => (Vec2::new(34.0, 26.0), 4, 180),
+            EnemyKind::LabMutant => (Vec2::new(34.0, 40.0), 5, 260),
+            EnemyKind::Eyeball => (Vec2::new(30.0, 30.0), 4, 220),
+            EnemyKind::HiveWasp => (Vec2::new(34.0, 26.0), 4, 240),
         };
         Self {
             id,
@@ -87,11 +94,12 @@ impl Enemy {
             pos,
             vel: Vec2::new(
                 match kind {
-                    EnemyKind::PsychoCrow | EnemyKind::DemonImp => 75.0,
-                    EnemyKind::GuardDog => 65.0,
+                    EnemyKind::PsychoCrow | EnemyKind::DemonImp | EnemyKind::Eyeball => 75.0,
+                    EnemyKind::GuardDog | EnemyKind::LabMutant => 68.0,
                     EnemyKind::RollingTire => -145.0,
                     EnemyKind::Snowman => 35.0,
                     EnemyKind::TubeFish => 90.0,
+                    EnemyKind::HiveWasp => 88.0,
                 },
                 0.0,
             ),
@@ -457,5 +465,63 @@ impl SubmarineDock {
             enter,
             used: false,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HamsterMount {
+    pub rect: Rect,
+    pub mount: bool,
+    pub used: bool,
+}
+
+impl HamsterMount {
+    pub fn new(x: f32, floor_y: f32, mount: bool) -> Self {
+        Self {
+            rect: Rect::new(x, floor_y - 44.0, 48.0, 44.0),
+            mount,
+            used: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeterPuppy {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub size: Vec2,
+    pub monster_timer: f32,
+    pub attack_cooldown: f32,
+    pub safe_pos: Vec2,
+    pub house_x: f32,
+    pub reached_house: bool,
+    pub on_ground: bool,
+    pub whip_cooldown: f32,
+}
+
+impl PeterPuppy {
+    pub fn new(spawn_x: f32, floor_y: f32, house_x: f32) -> Self {
+        let size = Vec2::new(32.0, 28.0);
+        let pos = Vec2::new(spawn_x, floor_y - size.y);
+        Self {
+            pos,
+            vel: Vec2::new(74.0, 0.0),
+            size,
+            monster_timer: 0.0,
+            attack_cooldown: 0.0,
+            safe_pos: pos,
+            house_x,
+            reached_house: false,
+            on_ground: true,
+            whip_cooldown: 0.0,
+        }
+    }
+
+    pub fn bounds(&self) -> Rect {
+        Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y)
+    }
+
+    pub fn center(&self) -> Vec2 {
+        self.bounds().center()
     }
 }

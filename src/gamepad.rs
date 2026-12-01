@@ -10,6 +10,8 @@ mod native {
 
     #[derive(Debug, Default, Clone, Copy)]
     struct PrevPadButtons {
+        left: bool,
+        right: bool,
         up: bool,
         down: bool,
         jump: bool,
@@ -101,6 +103,8 @@ mod native {
                 right,
                 up,
                 down,
+                left_pressed: left && !self.prev.left,
+                right_pressed: right && !self.prev.right,
                 up_pressed: up && !self.prev.up,
                 down_pressed: down && !self.prev.down,
                 jump_held,
@@ -109,6 +113,7 @@ mod native {
                 shoot_held,
                 shoot_pressed: shoot_held && !self.prev.shoot,
                 mega_pressed: mega_held && !self.prev.mega,
+                whip_held,
                 whip_pressed: whip_held && !self.prev.whip,
                 pause_pressed: pause_held && !self.prev.pause,
                 confirm_pressed: (jump_held && !self.prev.jump) || (pause_held && !self.prev.pause),
@@ -116,6 +121,8 @@ mod native {
             };
 
             self.prev = PrevPadButtons {
+                left,
+                right,
                 up,
                 down,
                 jump: jump_held,
@@ -135,19 +142,75 @@ mod native {
 mod wasm {
     use crate::game::InputState;
 
-    pub struct GamepadManager;
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn rwj_gamepad_poll() -> u32;
+    }
+
+    pub struct GamepadManager {
+        connected: bool,
+        prev_mask: u32,
+    }
 
     impl GamepadManager {
         pub fn new() -> Self {
-            Self
+            Self {
+                connected: false,
+                prev_mask: 0,
+            }
         }
 
         pub fn connected_name(&self) -> Option<String> {
-            None
+            if self.connected {
+                Some("BROWSER GAMEPAD".to_owned())
+            } else {
+                None
+            }
         }
 
         pub fn poll(&mut self) -> InputState {
-            InputState::default()
+            let mask = unsafe { rwj_gamepad_poll() };
+            self.connected = (mask & 1) != 0;
+            if !self.connected {
+                self.prev_mask = 0;
+                return InputState::default();
+            }
+
+            let bit = |b: u32| (mask & b) != 0;
+            let edge = |b: u32| (mask & b) != 0 && (self.prev_mask & b) == 0;
+
+            let left = bit(1 << 1);
+            let right = bit(1 << 2);
+            let up = bit(1 << 3);
+            let down = bit(1 << 4);
+            let jump_held = bit(1 << 5);
+            let shoot_held = bit(1 << 6);
+            let whip_held = bit(1 << 8);
+            let prev_jump = (self.prev_mask & (1 << 5)) != 0;
+
+            let state = InputState {
+                left,
+                right,
+                up,
+                down,
+                left_pressed: edge(1 << 1),
+                right_pressed: edge(1 << 2),
+                up_pressed: edge(1 << 3),
+                down_pressed: edge(1 << 4),
+                jump_held,
+                jump_pressed: edge(1 << 5),
+                jump_released: !jump_held && prev_jump,
+                shoot_held,
+                shoot_pressed: edge(1 << 6),
+                mega_pressed: edge(1 << 7),
+                whip_held,
+                whip_pressed: edge(1 << 8),
+                pause_pressed: edge(1 << 9),
+                confirm_pressed: edge(1 << 5) || edge(1 << 9),
+                restart_pressed: edge(1 << 10),
+            };
+            self.prev_mask = mask;
+            state
         }
     }
 }

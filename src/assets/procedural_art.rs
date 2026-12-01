@@ -633,6 +633,133 @@ pub fn generate_procedural_sprite(key: SpriteKey) -> Texture2D {
             c.add_outline(OUTLINE);
             c
         }
+        SpriteKey::HamsterMount => {
+            let mut c = PixelCanvas::new(48, 36);
+            let fur = [228, 168, 86, 255];
+            let belly = [248, 224, 178, 255];
+            c.fill_circle(22, 20, 13, fur);
+            c.fill_circle(34, 15, 8, fur);
+            c.fill_rect(14, 22, 16, 10, belly);
+            c.fill_rect(35, 11, 3, 3, OUTLINE);
+            c.fill_rect(41, 16, 3, 3, WORM_PINK);
+            c.fill_rect(29, 7, 4, 4, WORM_PINK);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::LabMutant => {
+            let mut c = PixelCanvas::new(34, 40);
+            let coat = [228, 236, 245, 255];
+            let skin = [110, 228, 92, 255];
+            c.fill_rect(8, 16, 18, 20, coat);
+            c.fill_circle(17, 10, 8, skin);
+            c.fill_rect(12, 7, 4, 4, [255, 75, 75, 255]);
+            c.fill_rect(19, 7, 4, 4, [255, 235, 75, 255]);
+            c.fill_rect(13, 13, 8, 3, OUTLINE);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::Eyeball => {
+            let mut c = PixelCanvas::new(30, 30);
+            c.fill_circle(15, 15, 12, EYE_WHITE);
+            c.fill_circle(16, 15, 6, [110, 175, 255, 255]);
+            c.fill_circle(17, 15, 3, OUTLINE);
+            c.set_px(7, 10, SUIT_RED);
+            c.set_px(8, 19, SUIT_RED);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::ProfessorChicken => {
+            let mut c = PixelCanvas::new(80, 86);
+            let feather = [245, 236, 210, 255];
+            let comb = [235, 58, 52, 255];
+            let metal = [120, 145, 175, 255];
+            c.fill_rect(18, 36, 44, 40, metal);
+            c.fill_circle(40, 26, 16, feather);
+            c.fill_rect(34, 6, 12, 8, comb);
+            c.fill_rect(22, 24, 10, 6, [255, 205, 50, 255]);
+            c.fill_rect(36, 18, 6, 6, OUTLINE);
+            c.fill_rect(46, 18, 6, 6, OUTLINE);
+            c.fill_rect(22, 74, 12, 10, [255, 185, 45, 255]);
+            c.fill_rect(46, 74, 12, 10, [255, 185, 45, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::PeterPuppy => {
+            let mut c = PixelCanvas::new(32, 28);
+            let fur = [212, 148, 86, 255];
+            c.fill_rect(6, 12, 16, 10, fur);
+            c.fill_circle(22, 11, 7, fur);
+            c.fill_rect(18, 4, 4, 8, [145, 88, 42, 255]);
+            c.fill_rect(24, 9, 3, 3, EYE_WHITE);
+            c.set_px(26, 10, OUTLINE);
+            c.fill_rect(8, 22, 3, 5, fur);
+            c.fill_rect(18, 22, 3, 5, fur);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::PeterMonster => {
+            let mut c = PixelCanvas::new(40, 36);
+            let fur = [148, 56, 162, 255];
+            c.fill_circle(20, 18, 14, fur);
+            c.fill_rect(11, 10, 5, 5, [255, 235, 65, 255]);
+            c.fill_rect(24, 10, 5, 5, [255, 235, 65, 255]);
+            c.fill_rect(11, 21, 18, 6, [40, 10, 20, 255]);
+            for tx in (12..28).step_by(4) {
+                c.fill_rect(tx, 21, 2, 4, EYE_WHITE);
+            }
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::DogHouse => {
+            let mut c = PixelCanvas::new(56, 52);
+            let wood = [175, 102, 54, 255];
+            let roof = [210, 64, 58, 255];
+            c.fill_rect(8, 20, 40, 30, wood);
+            c.fill_rect(4, 14, 48, 8, roof);
+            c.fill_rect(12, 6, 32, 8, roof);
+            c.fill_rect(20, 28, 16, 22, [28, 20, 24, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::HiveWasp => {
+            let mut c = PixelCanvas::new(34, 26);
+            c.fill_rect(6, 10, 18, 10, [255, 212, 52, 255]);
+            c.fill_rect(11, 10, 3, 10, OUTLINE);
+            c.fill_rect(17, 10, 3, 10, OUTLINE);
+            c.fill_rect(10, 4, 12, 6, [205, 235, 255, 255]);
+            c.fill_rect(24, 11, 6, 7, [255, 72, 72, 255]);
+            c.fill_rect(3, 13, 4, 3, OUTLINE);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::QueenSlug => {
+            let mut c = PixelCanvas::new(86, 92);
+            let slug = [156, 78, 188, 255];
+            let crown = [255, 218, 62, 255];
+            let hive = [216, 138, 64, 255];
+            c.fill_rect(12, 46, 62, 40, hive);
+            c.fill_circle(43, 36, 22, slug);
+            c.fill_rect(26, 6, 34, 10, crown);
+            c.fill_rect(30, 26, 7, 7, [255, 240, 75, 255]);
+            c.fill_rect(48, 26, 7, 7, [255, 240, 75, 255]);
+            c.fill_rect(33, 29, 3, 3, SUIT_RED);
+            c.fill_rect(51, 29, 3, 3, SUIT_RED);
+            c.fill_rect(30, 42, 26, 8, [45, 16, 38, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::PrincessWhatsHerName => {
+            let mut c = PixelCanvas::new(38, 48);
+            let dress = [245, 132, 198, 255];
+            let gold = [255, 218, 68, 255];
+            c.fill_circle(19, 14, 7, WORM_PINK);
+            c.fill_rect(13, 3, 12, 5, gold);
+            c.fill_rect(11, 21, 16, 23, dress);
+            c.fill_rect(15, 12, 3, 3, EYE_WHITE);
+            c.fill_rect(21, 12, 3, 3, EYE_WHITE);
+            c.add_outline(OUTLINE);
+            c
+        }
     };
     c.to_texture_nearest()
 }

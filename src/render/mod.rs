@@ -77,6 +77,7 @@ pub fn draw_frame(state: &GameState, assets: &AssetManager) {
         draw_player(state, assets);
         draw_projectiles(state);
         draw_particles_and_texts(state, assets);
+        draw_dark_corridor_spotlight(state, origin, view_w);
         if state.display.debug_overlay {
             draw_world_hitboxes(state);
         }
@@ -393,6 +394,27 @@ fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, ti
             Color::from_rgba(24, 92, 128, 255),
             Color::from_rgba(32, 118, 148, 255),
         ],
+        StageTheme::Laboratory => [
+            Color::from_rgba(18, 24, 34, 255),
+            Color::from_rgba(26, 38, 52, 255),
+            Color::from_rgba(34, 54, 68, 255),
+            Color::from_rgba(44, 74, 82, 255),
+            Color::from_rgba(52, 96, 92, 255),
+        ],
+        StageTheme::PlanetSurface => [
+            Color::from_rgba(16, 14, 38, 255),
+            Color::from_rgba(36, 26, 68, 255),
+            Color::from_rgba(72, 44, 98, 255),
+            Color::from_rgba(118, 66, 118, 255),
+            Color::from_rgba(154, 88, 124, 255),
+        ],
+        StageTheme::Buttville => [
+            Color::from_rgba(30, 12, 24, 255),
+            Color::from_rgba(58, 22, 34, 255),
+            Color::from_rgba(92, 36, 40, 255),
+            Color::from_rgba(132, 58, 42, 255),
+            Color::from_rgba(168, 88, 44, 255),
+        ],
     };
     let band_h = VIRTUAL_HEIGHT / band_colors.len() as f32;
     for (i, &col) in band_colors.iter().enumerate() {
@@ -461,6 +483,51 @@ fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, ti
                     Color::from_rgba(155, 240, 255, 140),
                 );
             }
+            StageTheme::Laboratory => {
+                draw_rectangle(
+                    bx + 14.0,
+                    by,
+                    96.0,
+                    h + 60.0,
+                    Color::from_rgba(32, 52, 68, 210),
+                );
+                draw_rectangle(
+                    bx + 36.0,
+                    by + 18.0,
+                    52.0,
+                    22.0,
+                    Color::from_rgba(90, 235, 150, 90),
+                );
+            }
+            StageTheme::PlanetSurface => {
+                draw_circle(
+                    bx + 54.0,
+                    origin.y + 62.0,
+                    14.0,
+                    Color::from_rgba(220, 175, 255, 75),
+                );
+                draw_triangle(
+                    vec2(bx, origin.y + VIRTUAL_HEIGHT),
+                    vec2(bx + 140.0, origin.y + VIRTUAL_HEIGHT),
+                    vec2(bx + 70.0, by - 18.0),
+                    Color::from_rgba(48, 30, 68, 215),
+                );
+            }
+            StageTheme::Buttville => {
+                draw_circle(
+                    bx + 70.0,
+                    by + 26.0,
+                    32.0,
+                    Color::from_rgba(116, 62, 34, 165),
+                );
+                draw_circle_lines(
+                    bx + 70.0,
+                    by + 26.0,
+                    22.0,
+                    2.0,
+                    Color::from_rgba(220, 152, 64, 120),
+                );
+            }
         }
     }
 
@@ -475,6 +542,9 @@ fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, ti
             StageTheme::Junkyard => Color::from_rgba(62, 42, 46, 225),
             StageTheme::Hell => Color::from_rgba(72, 24, 26, 230),
             StageTheme::Underwater => Color::from_rgba(18, 62, 92, 200),
+            StageTheme::Laboratory => Color::from_rgba(28, 46, 58, 220),
+            StageTheme::PlanetSurface => Color::from_rgba(58, 36, 78, 220),
+            StageTheme::Buttville => Color::from_rgba(76, 36, 30, 225),
         };
         draw_rectangle(bx, by, 190.0, 90.0, col);
         draw_rectangle(bx + 18.0, by - 28.0, 74.0, 30.0, col);
@@ -609,6 +679,41 @@ fn draw_hazards(state: &GameState, cam_x: f32, view_w: f32) {
                     x += 48.0;
                 }
             }
+            HazardKind::AcidVat => {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(68, 196, 48, 235));
+                let mut x = r.x + 14.0;
+                while x < r.right() - 12.0 {
+                    let r_bub = 3.5 + ((state.sim_time * 5.0 + x * 0.15).sin().abs()) * 4.0;
+                    draw_circle(x, r.y + 6.0, r_bub, Color::from_rgba(195, 255, 110, 235));
+                    x += 34.0;
+                }
+            }
+            HazardKind::MeteorCrater => {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(95, 36, 78, 235));
+                let mut x = r.x + 10.0;
+                while x < r.right() - 10.0 {
+                    draw_triangle(
+                        vec2(x, r.y + 8.0),
+                        vec2(x + 12.0, r.y + 8.0),
+                        vec2(x + 6.0, r.y - 6.0),
+                        Color::from_rgba(255, 118, 92, 240),
+                    );
+                    x += 22.0;
+                }
+            }
+            HazardKind::HiveThorns => {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(128, 76, 32, 240));
+                let mut x = r.x + 8.0;
+                while x < r.right() - 10.0 {
+                    draw_triangle(
+                        vec2(x, r.y + 10.0),
+                        vec2(x + 12.0, r.y + 10.0),
+                        vec2(x + 6.0, r.y - 8.0),
+                        Color::from_rgba(235, 185, 62, 255),
+                    );
+                    x += 18.0;
+                }
+            }
         }
     }
 }
@@ -668,6 +773,15 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
                 2.0,
                 Color::from_rgba(255, 145, 210, (hook.active_highlight * 230.0) as u8),
             );
+            if state.player.swing.is_none() {
+                assets.font.draw_centered_shadow(
+                    "E",
+                    hook.pos.x,
+                    hook.pos.y - 20.0,
+                    1.1,
+                    Color::from_rgba(255, 235, 110, 255),
+                );
+            }
         }
         assets.draw_sprite(
             SpriteKey::Hook,
@@ -759,6 +873,56 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
             st.rect.w,
             st.rect.h,
             false,
+            WHITE,
+        );
+    }
+
+    for dock in &state.level.hamster_mounts {
+        assets.draw_sprite(
+            SpriteKey::HamsterMount,
+            dock.rect.x,
+            dock.rect.y + 6.0,
+            48.0,
+            36.0,
+            false,
+            if dock.used {
+                Color::from_rgba(120, 120, 120, 140)
+            } else {
+                WHITE
+            },
+        );
+    }
+
+    if let Some((_, house_x)) = state.level.peter_spawn {
+        assets.draw_sprite(
+            SpriteKey::DogHouse,
+            house_x,
+            860.0 - 52.0,
+            56.0,
+            52.0,
+            false,
+            WHITE,
+        );
+    }
+
+    if let Some(peter) = &state.peter_puppy {
+        let key = if peter.monster_timer > 0.0 {
+            SpriteKey::PeterMonster
+        } else {
+            SpriteKey::PeterPuppy
+        };
+        let (pw, ph) = if peter.monster_timer > 0.0 {
+            (40.0, 36.0)
+        } else {
+            (32.0, 28.0)
+        };
+        assets.draw_sprite(
+            key,
+            peter.pos.x,
+            peter.pos.y + (peter.size.y - ph),
+            pw,
+            ph,
+            peter.vel.x < 0.0,
             WHITE,
         );
     }
@@ -904,6 +1068,9 @@ fn draw_enemies(state: &GameState, assets: &AssetManager) {
                     SpriteKey::TubeFish2
                 }
             }
+            EnemyKind::LabMutant => SpriteKey::LabMutant,
+            EnemyKind::Eyeball => SpriteKey::Eyeball,
+            EnemyKind::HiveWasp => SpriteKey::HiveWasp,
         };
         assets.draw_sprite(
             key,
@@ -937,6 +1104,8 @@ fn draw_boss_and_finale(state: &GameState, assets: &AssetManager) {
                 }
                 _ => SpriteKey::MechaCatIdle,
             },
+            BossKind::ProfessorChicken => SpriteKey::ProfessorChicken,
+            BossKind::QueenSlugForAButt => SpriteKey::QueenSlug,
         };
         let tint = if boss.flash_timer > 0.0 {
             Color::from_rgba(255, 130, 130, 255)
@@ -1049,7 +1218,20 @@ fn draw_player(state: &GameState, assets: &AssetManager) {
     let base_h = 48.0 * p.scale_y;
     let draw_x = p.center().x - base_w * 0.5;
     let draw_y = p.hitbox().bottom() - base_h;
-    assets.draw_sprite(key, draw_x, draw_y, base_w, base_h, flip, WHITE);
+    if p.on_hamster {
+        assets.draw_sprite(
+            SpriteKey::HamsterMount,
+            p.center().x - 24.0,
+            p.hitbox().bottom() - 32.0,
+            48.0,
+            34.0,
+            flip,
+            WHITE,
+        );
+        assets.draw_sprite(key, draw_x, draw_y - 14.0, base_w, base_h, flip, WHITE);
+    } else {
+        assets.draw_sprite(key, draw_x, draw_y, base_w, base_h, flip, WHITE);
+    }
 
     if let Some(whip_box) = p.whip_hitbox() {
         let start_x = if p.facing == Facing::Right {
@@ -1186,6 +1368,20 @@ fn draw_projectiles(state: &GameState) {
                     Color::from_rgba(255, 235, 130, 255),
                 );
             }
+            ProjectileKind::AcidBlob => {
+                draw_circle(
+                    proj.pos.x,
+                    proj.pos.y,
+                    proj.radius + 2.0,
+                    Color::from_rgba(95, 235, 70, 210),
+                );
+                draw_circle(
+                    proj.pos.x - 2.0,
+                    proj.pos.y - 2.0,
+                    proj.radius * 0.45,
+                    Color::from_rgba(220, 255, 150, 255),
+                );
+            }
         }
     }
 }
@@ -1210,6 +1406,44 @@ fn draw_particles_and_texts(state: &GameState, assets: &AssetManager) {
             .font
             .draw_centered_shadow(&ft.text, ft.pos.x, ft.pos.y, 1.15, col);
     }
+}
+
+fn draw_dark_corridor_spotlight(state: &GameState, origin: GameVec2, view_w: f32) {
+    let px = state.player.center().x;
+    let py = state.player.center().y;
+    let in_dark = state
+        .level
+        .dark_zones
+        .iter()
+        .any(|&(min_x, max_x)| px >= min_x && px <= max_x);
+    if !in_dark {
+        return;
+    }
+
+    let spot_r = 98.0;
+    let sx0 = origin.x;
+    let sy0 = origin.y;
+    let dark = Color::from_rgba(6, 10, 18, 215);
+    let left_w = (px - spot_r - sx0).max(0.0);
+    let right_x = (px + spot_r).min(sx0 + view_w);
+    let right_w = ((sx0 + view_w) - right_x).max(0.0);
+    let top_h = (py - spot_r - sy0).max(0.0);
+    let bot_y = (py + spot_r).min(sy0 + VIRTUAL_HEIGHT);
+    let bot_h = ((sy0 + VIRTUAL_HEIGHT) - bot_y).max(0.0);
+
+    if left_w > 0.0 {
+        draw_rectangle(sx0, sy0, left_w, VIRTUAL_HEIGHT, dark);
+    }
+    if right_w > 0.0 {
+        draw_rectangle(right_x, sy0, right_w, VIRTUAL_HEIGHT, dark);
+    }
+    if top_h > 0.0 {
+        draw_rectangle(px - spot_r, sy0, spot_r * 2.0, top_h, dark);
+    }
+    if bot_h > 0.0 {
+        draw_rectangle(px - spot_r, bot_y, spot_r * 2.0, bot_h, dark);
+    }
+    draw_circle_lines(px, py, spot_r, 3.0, Color::from_rgba(180, 240, 255, 110));
 }
 
 fn draw_world_hitboxes(state: &GameState) {

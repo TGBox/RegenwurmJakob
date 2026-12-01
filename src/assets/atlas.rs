@@ -56,10 +56,21 @@ pub enum SpriteKey {
     AirStation,
     MajorMucus,
     SlimeMonster,
+    // Level 5, For Pete's Sake! (Level 6) & Buttville (Level 7)
+    HamsterMount,
+    LabMutant,
+    Eyeball,
+    ProfessorChicken,
+    PeterPuppy,
+    PeterMonster,
+    DogHouse,
+    HiveWasp,
+    QueenSlug,
+    PrincessWhatsHerName,
 }
 
 impl SpriteKey {
-    pub const ALL: [SpriteKey; 48] = [
+    pub const ALL: [SpriteKey; 58] = [
         SpriteKey::JimIdle,
         SpriteKey::JimRun1,
         SpriteKey::JimRun2,
@@ -108,6 +119,16 @@ impl SpriteKey {
         SpriteKey::AirStation,
         SpriteKey::MajorMucus,
         SpriteKey::SlimeMonster,
+        SpriteKey::HamsterMount,
+        SpriteKey::LabMutant,
+        SpriteKey::Eyeball,
+        SpriteKey::ProfessorChicken,
+        SpriteKey::PeterPuppy,
+        SpriteKey::PeterMonster,
+        SpriteKey::DogHouse,
+        SpriteKey::HiveWasp,
+        SpriteKey::QueenSlug,
+        SpriteKey::PrincessWhatsHerName,
     ];
 
     pub fn from_key_str(s: &str) -> Option<Self> {
@@ -160,6 +181,16 @@ impl SpriteKey {
             "air_station" => Some(Self::AirStation),
             "major_mucus" => Some(Self::MajorMucus),
             "slime_monster" => Some(Self::SlimeMonster),
+            "hamster_mount" => Some(Self::HamsterMount),
+            "lab_mutant" => Some(Self::LabMutant),
+            "eyeball" => Some(Self::Eyeball),
+            "professor_chicken" => Some(Self::ProfessorChicken),
+            "peter_puppy" => Some(Self::PeterPuppy),
+            "peter_monster" => Some(Self::PeterMonster),
+            "dog_house" => Some(Self::DogHouse),
+            "hive_wasp" => Some(Self::HiveWasp),
+            "queen_slug" => Some(Self::QueenSlug),
+            "princess_whats_her_name" => Some(Self::PrincessWhatsHerName),
             _ => None,
         }
     }

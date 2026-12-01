@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v0.5.0
+
+- 2026-12-01 (cdc9844): feat(game): fix whip-swing physics, complete 8-stage campaign, settings, WASM bridge, and CI
+
 ## SemVer v0.4.1
 
-- 2026-12-01 (a20b6f4): fix: fix changelog and readme
+- 2026-12-01 (d7f8828): Merge pull request #1 from TGBox/develop
+- 2026-12-01 (e6ea202): fix: fix changelog and readme
 
 ## SemVer v0.4.0
 

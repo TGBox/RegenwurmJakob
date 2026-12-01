@@ -23,11 +23,31 @@ pub fn write_save_data_atomic(path: &Path, data: &SaveData) -> anyhow::Result<()
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn load_save_data(_path: &Path) -> SaveData {
-    SaveData::default()
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn rwj_storage_read(buf_ptr: *mut u8, buf_cap: u32) -> u32;
+    fn rwj_storage_write(ptr: *const u8, len: u32);
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn write_save_data_atomic(_path: &Path, _data: &SaveData) -> anyhow::Result<()> {
+pub fn load_save_data(_path: &Path) -> SaveData {
+    let mut buf = vec![0u8; 16_384];
+    let written = unsafe { rwj_storage_read(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if written == 0 || written > buf.len() {
+        return SaveData::default();
+    }
+    match std::str::from_utf8(&buf[..written]) {
+        Ok(text) => SaveData::deserialize(text),
+        Err(_) => SaveData::default(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn write_save_data_atomic(_path: &Path, data: &SaveData) -> anyhow::Result<()> {
+    let encoded = data.serialize();
+    let bytes = encoded.as_bytes();
+    unsafe {
+        rwj_storage_write(bytes.as_ptr(), bytes.len() as u32);
+    }
     Ok(())
 }

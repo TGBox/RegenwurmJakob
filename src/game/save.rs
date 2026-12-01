@@ -1,6 +1,119 @@
 //! Persistent highscore leaderboard and per-stage completion records (`save_data.cfg`).
 
-pub const STAGE_COUNT: usize = 5;
+pub const STAGE_COUNT: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Difficulty {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl Difficulty {
+    pub fn start_lives(self) -> i32 {
+        match self {
+            Difficulty::Easy => 5,
+            Difficulty::Normal => 3,
+            Difficulty::Hard => 2,
+        }
+    }
+
+    pub fn damage_multiplier(self) -> f32 {
+        match self {
+            Difficulty::Easy => 0.7,
+            Difficulty::Normal => 1.0,
+            Difficulty::Hard => 1.4,
+        }
+    }
+
+    pub fn title_de(self) -> &'static str {
+        match self {
+            Difficulty::Easy => "LEICHT",
+            Difficulty::Normal => "NORMAL",
+            Difficulty::Hard => "SCHWER",
+        }
+    }
+
+    pub fn index(self) -> u8 {
+        match self {
+            Difficulty::Easy => 0,
+            Difficulty::Normal => 1,
+            Difficulty::Hard => 2,
+        }
+    }
+
+    pub fn from_index(idx: u8) -> Self {
+        match idx {
+            0 => Difficulty::Easy,
+            2 => Difficulty::Hard,
+            _ => Difficulty::Normal,
+        }
+    }
+
+    pub fn cycle(self, delta: i8) -> Self {
+        let next = (self.index() as i8 + delta).rem_euclid(3) as u8;
+        Self::from_index(next)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ControlScheme {
+    #[default]
+    Standard,
+    ClassicArrows,
+    LeftHanded,
+}
+
+impl ControlScheme {
+    pub fn title_de(self) -> &'static str {
+        match self {
+            ControlScheme::Standard => "STANDARD (WASD/PFEILE)",
+            ControlScheme::ClassicArrows => "KLASSIK (PFEILE + Z/X/C)",
+            ControlScheme::LeftHanded => "LINKSHÄNDER (IJKL + SPACE)",
+        }
+    }
+
+    pub fn index(self) -> u8 {
+        match self {
+            ControlScheme::Standard => 0,
+            ControlScheme::ClassicArrows => 1,
+            ControlScheme::LeftHanded => 2,
+        }
+    }
+
+    pub fn from_index(idx: u8) -> Self {
+        match idx {
+            1 => ControlScheme::ClassicArrows,
+            2 => ControlScheme::LeftHanded,
+            _ => ControlScheme::Standard,
+        }
+    }
+
+    pub fn cycle(self, delta: i8) -> Self {
+        let next = (self.index() as i8 + delta).rem_euclid(3) as u8;
+        Self::from_index(next)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameSettings {
+    pub difficulty: Difficulty,
+    pub sfx_volume: u8,
+    pub bgm_volume: u8,
+    pub control_scheme: ControlScheme,
+}
+
+impl Default for GameSettings {
+    fn default() -> Self {
+        Self {
+            difficulty: Difficulty::Normal,
+            sfx_volume: 80,
+            bgm_volume: 50,
+            control_scheme: ControlScheme::Standard,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HighScoreEntry {
@@ -16,6 +129,7 @@ pub struct SaveData {
     pub best_stage_scores: [u32; STAGE_COUNT],
     pub best_stage_times: [Option<f32>; STAGE_COUNT],
     pub completed_stages: [bool; STAGE_COUNT],
+    pub settings: GameSettings,
 }
 
 impl SaveData {
@@ -61,9 +175,15 @@ impl SaveData {
     }
 
     /// Serializes save data into a human-readable line-based format.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn serialize(&self) -> String {
         let mut out = String::from("# RegenwurmJakob Save Data\n");
+        out.push_str(&format!(
+            "settings,{},{},{},{}\n",
+            self.settings.difficulty.index(),
+            self.settings.sfx_volume.min(100),
+            self.settings.bgm_volume.min(100),
+            self.settings.control_scheme.index()
+        ));
         for i in 0..STAGE_COUNT {
             let time_str = match self.best_stage_times[i] {
                 Some(t) => format!("{t:.2}"),
@@ -83,8 +203,7 @@ impl SaveData {
         out
     }
 
-    /// Parses save data defensively (backwards-compatible with 3-stage files), skipping corrupt lines.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    /// Parses save data defensively (backwards-compatible with 3- and 5-stage files), skipping corrupt lines.
     pub fn deserialize(content: &str) -> Self {
         let mut data = Self::default();
         for raw_line in content.lines() {
@@ -94,6 +213,21 @@ impl SaveData {
             }
             let parts: Vec<&str> = line.split(',').map(|p| p.trim()).collect();
             match parts.as_slice() {
+                ["settings", diff_s, sfx_s, bgm_s, scheme_s] => {
+                    if let (Ok(diff), Ok(sfx), Ok(bgm), Ok(scheme)) = (
+                        diff_s.parse::<u8>(),
+                        sfx_s.parse::<u8>(),
+                        bgm_s.parse::<u8>(),
+                        scheme_s.parse::<u8>(),
+                    ) {
+                        data.settings = GameSettings {
+                            difficulty: Difficulty::from_index(diff),
+                            sfx_volume: sfx.min(100),
+                            bgm_volume: bgm.min(100),
+                            control_scheme: ControlScheme::from_index(scheme),
+                        };
+                    }
+                }
                 ["stage", idx_s, done_s, score_s, time_s] => {
                     if let (Ok(idx), Ok(done), Ok(best_score)) = (
                         idx_s.parse::<usize>(),
@@ -149,17 +283,27 @@ mod tests {
 
     #[test]
     fn test_save_roundtrip_and_top_five_sorting() {
-        let mut save = SaveData::default();
-        for (i, pts) in [1200_u32, 5400, 3100, 9200, 4100, 7500].iter().enumerate() {
+        let mut save = SaveData {
+            settings: GameSettings {
+                difficulty: Difficulty::Hard,
+                sfx_volume: 65,
+                bgm_volume: 40,
+                control_scheme: ControlScheme::LeftHanded,
+            },
+            ..Default::default()
+        };
+        for (i, pts) in [1200_u32, 5400, 3100, 9200, 4100, 7500, 8100, 9800]
+            .iter()
+            .enumerate()
+        {
             save.record_run(i % STAGE_COUNT, *pts, 45.0 + i as f32, i % 2 == 0, true);
         }
 
         assert_eq!(save.high_scores.len(), 5);
-        assert_eq!(save.high_scores[0].score, 9200);
-        assert_eq!(save.high_scores[4].score, 3100);
+        assert_eq!(save.high_scores[0].score, 9800);
         assert!(save.completed_stages[0]);
-        assert!(save.completed_stages[4]);
-        assert_eq!(save.best_stage_scores[3], 9200);
+        assert!(save.completed_stages[7]);
+        assert_eq!(save.best_stage_scores[7], 9800);
 
         let encoded = save.serialize();
         let decoded = SaveData::deserialize(&encoded);
@@ -168,15 +312,22 @@ mod tests {
 
     #[test]
     fn test_save_deserialize_handles_corrupt_and_legacy_three_stage_lines() {
-        let corrupt = "garbage\nstage,0,1,4200,not_a_float\nstage,2,1,7100,88.50\nscore,999,0,12.5,1\nstage,99,1,1,1.0\n";
+        let corrupt = "garbage\nsettings,2,120,30,1\nstage,0,1,4200,not_a_float\nstage,2,1,7100,88.50\nscore,999,0,12.5,1\nstage,99,1,1,1.0\n";
         let decoded = SaveData::deserialize(corrupt);
+        assert_eq!(decoded.settings.difficulty, Difficulty::Hard);
+        assert_eq!(decoded.settings.sfx_volume, 100);
+        assert_eq!(decoded.settings.bgm_volume, 30);
+        assert_eq!(
+            decoded.settings.control_scheme,
+            ControlScheme::ClassicArrows
+        );
         assert!(decoded.completed_stages[0]);
         assert_eq!(decoded.best_stage_scores[0], 4200);
         assert_eq!(decoded.best_stage_times[0], None);
         assert!(decoded.completed_stages[2]);
         assert_eq!(decoded.best_stage_scores[2], 7100);
         assert_eq!(decoded.best_stage_times[2], Some(88.5));
-        assert!(!decoded.completed_stages[4]);
+        assert!(!decoded.completed_stages[7]);
         assert_eq!(decoded.high_scores.len(), 1);
         assert_eq!(decoded.high_scores[0].score, 999);
     }

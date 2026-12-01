@@ -9,6 +9,8 @@ pub enum BossKind {
     Chuck,
     EvilTheCat,
     MechaFeline,
+    ProfessorChicken,
+    QueenSlugForAButt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +155,63 @@ impl ChuckBoss {
         }
     }
 
+    pub fn new_professor_chicken(
+        spawn_x: f32,
+        floor_y: f32,
+        arena_min_x: f32,
+        arena_max_x: f32,
+    ) -> Self {
+        let size = Vec2::new(80.0, 86.0);
+        Self {
+            kind: BossKind::ProfessorChicken,
+            pos: Vec2::new(spawn_x, floor_y - size.y),
+            vel: Vec2::zero(),
+            size,
+            hp: 130,
+            max_hp: 130,
+            active: false,
+            phase: BossPhase::Phase1,
+            action: BossAction::Intro,
+            action_timer: 0.85,
+            sub_timer: 0.0,
+            shots_remaining: 0,
+            facing: Facing::Left,
+            flash_timer: 0.0,
+            defeat_timer: 0.0,
+            explosion_accum: 0.0,
+            arena_min_x,
+            arena_max_x,
+            floor_y,
+            on_ground: true,
+        }
+    }
+
+    pub fn new_queen_slug(spawn_x: f32, floor_y: f32, arena_min_x: f32, arena_max_x: f32) -> Self {
+        let size = Vec2::new(86.0, 92.0);
+        Self {
+            kind: BossKind::QueenSlugForAButt,
+            pos: Vec2::new(spawn_x, floor_y - size.y),
+            vel: Vec2::zero(),
+            size,
+            hp: 160,
+            max_hp: 160,
+            active: false,
+            phase: BossPhase::Phase1,
+            action: BossAction::Intro,
+            action_timer: 0.85,
+            sub_timer: 0.0,
+            shots_remaining: 0,
+            facing: Facing::Left,
+            flash_timer: 0.0,
+            defeat_timer: 0.0,
+            explosion_accum: 0.0,
+            arena_min_x,
+            arena_max_x,
+            floor_y,
+            on_ground: true,
+        }
+    }
+
     pub fn bounds(&self) -> Rect {
         Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y)
     }
@@ -239,6 +298,8 @@ impl ChuckBoss {
             BossKind::Chuck => 1.0,
             BossKind::EvilTheCat => 1.18,
             BossKind::MechaFeline => 1.24,
+            BossKind::ProfessorChicken => 1.28,
+            BossKind::QueenSlugForAButt => 1.35,
         };
         let speed_mult = base_mult
             * match self.phase {
@@ -338,6 +399,30 @@ impl ChuckBoss {
                                 alive: true,
                             });
                         }
+                        BossKind::ProfessorChicken | BossKind::QueenSlugForAButt => {
+                            let to_player = (player_center - self.center()).normalized_or_zero();
+                            let spread_y = (self.shots_remaining as f32 - 1.0) * 85.0;
+                            projectiles.push(Projectile {
+                                pos: Vec2::new(
+                                    self.center().x + dir_sign * 30.0,
+                                    self.pos.y + 30.0,
+                                ),
+                                vel: Vec2::new(
+                                    to_player.x * 310.0 + dir_sign * 45.0,
+                                    to_player.y * 230.0 + spread_y - 35.0,
+                                ),
+                                radius: 10.5,
+                                kind: ProjectileKind::AcidBlob,
+                                damage: 18,
+                                from_player: false,
+                                lifetime: 3.4,
+                                gravity_scale: 0.22,
+                                alive: true,
+                            });
+                            if self.kind == BossKind::QueenSlugForAButt {
+                                signal = BossStepSignal::Fireball;
+                            }
+                        }
                     }
                 }
                 if self.action_timer <= 0.0 {
@@ -352,8 +437,11 @@ impl ChuckBoss {
                     let dir_sign = self.facing.sign();
                     let kind = match self.kind {
                         BossKind::Chuck => ProjectileKind::CrowScrap,
-                        BossKind::EvilTheCat => ProjectileKind::Fireball,
+                        BossKind::EvilTheCat | BossKind::QueenSlugForAButt => {
+                            ProjectileKind::Fireball
+                        }
                         BossKind::MechaFeline => ProjectileKind::Torpedo,
+                        BossKind::ProfessorChicken => ProjectileKind::AcidBlob,
                     };
                     if kind == ProjectileKind::Fireball {
                         signal = BossStepSignal::Fireball;
@@ -492,7 +580,13 @@ impl ChuckBoss {
                     self.action_timer = 1.0;
                 }
             }
-            (BossKind::EvilTheCat | BossKind::MechaFeline, BossPhase::Phase1) => {
+            (
+                BossKind::EvilTheCat
+                | BossKind::MechaFeline
+                | BossKind::ProfessorChicken
+                | BossKind::QueenSlugForAButt,
+                BossPhase::Phase1,
+            ) => {
                 if self.hp % 2 == 0 {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 2;
@@ -504,7 +598,13 @@ impl ChuckBoss {
                     self.action_timer = 0.75;
                 }
             }
-            (BossKind::EvilTheCat | BossKind::MechaFeline, BossPhase::Phase2) => {
+            (
+                BossKind::EvilTheCat
+                | BossKind::MechaFeline
+                | BossKind::ProfessorChicken
+                | BossKind::QueenSlugForAButt,
+                BossPhase::Phase2,
+            ) => {
                 if self.hp % 2 == 0 {
                     self.action = BossAction::FlameDash;
                     self.sub_timer = 0.12;
@@ -516,7 +616,13 @@ impl ChuckBoss {
                     self.action_timer = 1.2;
                 }
             }
-            (BossKind::EvilTheCat | BossKind::MechaFeline, BossPhase::Phase3) => {
+            (
+                BossKind::EvilTheCat
+                | BossKind::MechaFeline
+                | BossKind::ProfessorChicken
+                | BossKind::QueenSlugForAButt,
+                BossPhase::Phase3,
+            ) => {
                 let pick = self.hp % 3;
                 if pick == 0 {
                     self.action = BossAction::JumpSlam;

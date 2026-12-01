@@ -26,6 +26,8 @@ pub enum SoundKey {
     Fireball,
     SubBump,
     BungeeSnap,
+    PeterWhipped,
+    PeterMonster,
     MenuMove,
     MenuSelect,
     BgmNewJunkCity,
@@ -33,11 +35,14 @@ pub enum SoundKey {
     BgmWhatTheHeck,
     BgmDownTheTubes,
     BgmSnotAProblem,
+    BgmLevelFive,
+    BgmForPetesSake,
+    BgmButtville,
     BgmBoss,
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 28] = [
+    pub const ALL: [SoundKey; 33] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -58,6 +63,8 @@ impl SoundKey {
         SoundKey::Fireball,
         SoundKey::SubBump,
         SoundKey::BungeeSnap,
+        SoundKey::PeterWhipped,
+        SoundKey::PeterMonster,
         SoundKey::MenuMove,
         SoundKey::MenuSelect,
         SoundKey::BgmNewJunkCity,
@@ -65,6 +72,9 @@ impl SoundKey {
         SoundKey::BgmWhatTheHeck,
         SoundKey::BgmDownTheTubes,
         SoundKey::BgmSnotAProblem,
+        SoundKey::BgmLevelFive,
+        SoundKey::BgmForPetesSake,
+        SoundKey::BgmButtville,
         SoundKey::BgmBoss,
     ];
 
@@ -90,6 +100,8 @@ impl SoundKey {
             SoundKey::Fireball => "sfx_fireball",
             SoundKey::SubBump => "sfx_sub_bump",
             SoundKey::BungeeSnap => "sfx_bungee_snap",
+            SoundKey::PeterWhipped => "sfx_peter_whipped",
+            SoundKey::PeterMonster => "sfx_peter_monster",
             SoundKey::MenuMove => "sfx_menu_move",
             SoundKey::MenuSelect => "sfx_menu_select",
             SoundKey::BgmNewJunkCity => "bgm_new_junk_city",
@@ -97,6 +109,9 @@ impl SoundKey {
             SoundKey::BgmWhatTheHeck => "bgm_what_the_heck",
             SoundKey::BgmDownTheTubes => "bgm_down_the_tubes",
             SoundKey::BgmSnotAProblem => "bgm_snot_a_problem",
+            SoundKey::BgmLevelFive => "bgm_level_five",
+            SoundKey::BgmForPetesSake => "bgm_for_petes_sake",
+            SoundKey::BgmButtville => "bgm_buttville",
             SoundKey::BgmBoss => "bgm_boss",
         }
     }
@@ -153,6 +168,8 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::Fireball => gen_sweep(0.18, 420.0, 140.0, Wave::Saw, 0.28),
         SoundKey::SubBump => gen_sweep(0.16, 220.0, 95.0, Wave::Triangle, 0.36),
         SoundKey::BungeeSnap => gen_tire_bounce(),
+        SoundKey::PeterWhipped => gen_arpeggio(&[587.33, 880.0], 0.05, 0.28),
+        SoundKey::PeterMonster => gen_sweep(0.45, 240.0, 80.0, Wave::Saw, 0.36),
         SoundKey::MenuMove => gen_sweep(0.05, 520.0, 660.0, Wave::Square, 0.18),
         SoundKey::MenuSelect => gen_arpeggio(&[523.25, 783.99], 0.06, 0.22),
         SoundKey::BgmNewJunkCity => gen_bgm_junkyard(),
@@ -160,6 +177,9 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::BgmWhatTheHeck => gen_bgm_hell(),
         SoundKey::BgmDownTheTubes => gen_bgm_underwater(),
         SoundKey::BgmSnotAProblem => gen_bgm_snot(),
+        SoundKey::BgmLevelFive => gen_bgm_lab(),
+        SoundKey::BgmForPetesSake => gen_bgm_petes_sake(),
+        SoundKey::BgmButtville => gen_bgm_buttville(),
         SoundKey::BgmBoss => gen_bgm_boss(),
     };
     encode_wav_pcm16(SAMPLE_RATE, &samples)
@@ -514,6 +534,72 @@ fn gen_bgm_snot() -> Vec<i16> {
         Wave::Square,
         0.15,
         0.09,
+    )
+}
+
+fn gen_bgm_lab() -> Vec<i16> {
+    let step_dur = 0.20;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        40, 40, 43, 47, 45, 45, 48, 52, 43, 43, 47, 50, 42, 45, 47, 50, 40, 40, 43, 47, 48, 47, 45,
+        43, 42, 43, 45, 47, 50, 47, 45, 42,
+    ];
+    let lead_notes: [i32; 32] = [
+        64, -1, 67, 71, 72, 71, 69, 67, 66, -1, 69, 71, 74, 71, 69, 66, 64, 67, 71, 76, 74, 72, 71,
+        69, 67, 69, 71, 74, 72, 71, 67, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Square,
+        Wave::Sine,
+        0.14,
+        0.10,
+    )
+}
+
+fn gen_bgm_petes_sake() -> Vec<i16> {
+    let step_dur = 0.17;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        48, 48, 52, 55, 50, 50, 53, 57, 48, 52, 55, 60, 55, 53, 52, 50, 48, 48, 52, 55, 57, 55, 53,
+        52, 50, 52, 53, 55, 57, 55, 52, 48,
+    ];
+    let lead_notes: [i32; 32] = [
+        72, 76, 79, -1, 77, 76, 74, 72, 74, 77, 81, -1, 79, 77, 76, 74, 72, 74, 76, 79, 84, 81, 79,
+        76, 74, 76, 77, 79, 76, 74, 72, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Triangle,
+        Wave::Square,
+        0.14,
+        0.09,
+    )
+}
+
+fn gen_bgm_buttville() -> Vec<i16> {
+    let step_dur = 0.16;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        36, 36, 43, 42, 41, 36, 43, 41, 39, 39, 46, 44, 43, 41, 39, 38, 36, 36, 43, 48, 46, 44, 43,
+        41, 39, 41, 43, 44, 46, 44, 43, 39,
+    ];
+    let lead_notes: [i32; 32] = [
+        60, 63, 67, -1, 72, 70, 67, 63, 65, 68, 72, -1, 75, 74, 72, 68, 67, 70, 72, 79, 77, 75, 72,
+        70, 68, 67, 65, 67, 68, 70, 72, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Saw,
+        Wave::Square,
+        0.15,
+        0.10,
     )
 }
 

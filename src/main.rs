@@ -11,6 +11,7 @@ use std::path::Path;
 
 use assets::AssetManager;
 use game::constants::{WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+use game::save::ControlScheme;
 use game::{GameScreen, GameState, InputState};
 use gamepad::GamepadManager;
 use macroquad::prelude::*;
@@ -27,45 +28,122 @@ fn window_conf() -> Conf {
     }
 }
 
-fn gather_keyboard_input() -> InputState {
-    let jump_held = is_key_down(KeyCode::Space)
-        || is_key_down(KeyCode::Z)
-        || is_key_down(KeyCode::Y)
-        || is_key_down(KeyCode::K);
-    let jump_pressed = is_key_pressed(KeyCode::Space)
-        || is_key_pressed(KeyCode::Z)
-        || is_key_pressed(KeyCode::Y)
-        || is_key_pressed(KeyCode::K);
-    let jump_released = is_key_released(KeyCode::Space)
-        || is_key_released(KeyCode::Z)
-        || is_key_released(KeyCode::Y)
-        || is_key_released(KeyCode::K);
+fn gather_keyboard_input(scheme: ControlScheme) -> InputState {
+    let (left, left_pressed, right, right_pressed, up, up_pressed, down, down_pressed) =
+        match scheme {
+            ControlScheme::Standard => (
+                is_key_down(KeyCode::A) || is_key_down(KeyCode::Left),
+                is_key_pressed(KeyCode::A) || is_key_pressed(KeyCode::Left),
+                is_key_down(KeyCode::D) || is_key_down(KeyCode::Right),
+                is_key_pressed(KeyCode::D) || is_key_pressed(KeyCode::Right),
+                is_key_down(KeyCode::W) || is_key_down(KeyCode::Up),
+                is_key_pressed(KeyCode::W) || is_key_pressed(KeyCode::Up),
+                is_key_down(KeyCode::S) || is_key_down(KeyCode::Down),
+                is_key_pressed(KeyCode::S) || is_key_pressed(KeyCode::Down),
+            ),
+            ControlScheme::ClassicArrows => (
+                is_key_down(KeyCode::Left),
+                is_key_pressed(KeyCode::Left),
+                is_key_down(KeyCode::Right),
+                is_key_pressed(KeyCode::Right),
+                is_key_down(KeyCode::Up),
+                is_key_pressed(KeyCode::Up),
+                is_key_down(KeyCode::Down),
+                is_key_pressed(KeyCode::Down),
+            ),
+            ControlScheme::LeftHanded => (
+                is_key_down(KeyCode::J) || is_key_down(KeyCode::Left),
+                is_key_pressed(KeyCode::J) || is_key_pressed(KeyCode::Left),
+                is_key_down(KeyCode::L) || is_key_down(KeyCode::Right),
+                is_key_pressed(KeyCode::L) || is_key_pressed(KeyCode::Right),
+                is_key_down(KeyCode::I) || is_key_down(KeyCode::Up),
+                is_key_pressed(KeyCode::I) || is_key_pressed(KeyCode::Up),
+                is_key_down(KeyCode::K) || is_key_down(KeyCode::Down),
+                is_key_pressed(KeyCode::K) || is_key_pressed(KeyCode::Down),
+            ),
+        };
 
-    InputState {
-        left: is_key_down(KeyCode::A) || is_key_down(KeyCode::Left),
-        right: is_key_down(KeyCode::D) || is_key_down(KeyCode::Right),
-        up: is_key_down(KeyCode::W) || is_key_down(KeyCode::Up),
-        down: is_key_down(KeyCode::S) || is_key_down(KeyCode::Down),
-        up_pressed: is_key_pressed(KeyCode::W) || is_key_pressed(KeyCode::Up),
-        down_pressed: is_key_pressed(KeyCode::S) || is_key_pressed(KeyCode::Down),
+    let (
         jump_held,
         jump_pressed,
         jump_released,
-        shoot_held: is_key_down(KeyCode::X)
-            || is_key_down(KeyCode::J)
-            || is_key_down(KeyCode::LeftControl)
-            || is_key_down(KeyCode::RightControl),
-        shoot_pressed: is_key_pressed(KeyCode::X)
-            || is_key_pressed(KeyCode::J)
-            || is_key_pressed(KeyCode::LeftControl)
-            || is_key_pressed(KeyCode::RightControl),
-        mega_pressed: is_key_pressed(KeyCode::U)
-            || is_key_pressed(KeyCode::V)
-            || is_key_pressed(KeyCode::LeftShift)
-            || is_key_pressed(KeyCode::RightShift),
-        whip_pressed: is_key_pressed(KeyCode::E)
-            || is_key_pressed(KeyCode::C)
-            || is_key_pressed(KeyCode::L),
+        shoot_held,
+        shoot_pressed,
+        mega_pressed,
+        whip_held,
+        whip_pressed,
+    ) = match scheme {
+        ControlScheme::Standard => (
+            is_key_down(KeyCode::Space)
+                || is_key_down(KeyCode::Z)
+                || is_key_down(KeyCode::Y)
+                || is_key_down(KeyCode::K),
+            is_key_pressed(KeyCode::Space)
+                || is_key_pressed(KeyCode::Z)
+                || is_key_pressed(KeyCode::Y)
+                || is_key_pressed(KeyCode::K),
+            is_key_released(KeyCode::Space)
+                || is_key_released(KeyCode::Z)
+                || is_key_released(KeyCode::Y)
+                || is_key_released(KeyCode::K),
+            is_key_down(KeyCode::X)
+                || is_key_down(KeyCode::J)
+                || is_key_down(KeyCode::LeftControl)
+                || is_key_down(KeyCode::RightControl),
+            is_key_pressed(KeyCode::X)
+                || is_key_pressed(KeyCode::J)
+                || is_key_pressed(KeyCode::LeftControl)
+                || is_key_pressed(KeyCode::RightControl),
+            is_key_pressed(KeyCode::U)
+                || is_key_pressed(KeyCode::V)
+                || is_key_pressed(KeyCode::LeftShift)
+                || is_key_pressed(KeyCode::RightShift),
+            is_key_down(KeyCode::E) || is_key_down(KeyCode::C) || is_key_down(KeyCode::L),
+            is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::C) || is_key_pressed(KeyCode::L),
+        ),
+        ControlScheme::ClassicArrows => (
+            is_key_down(KeyCode::Z) || is_key_down(KeyCode::Y) || is_key_down(KeyCode::Space),
+            is_key_pressed(KeyCode::Z)
+                || is_key_pressed(KeyCode::Y)
+                || is_key_pressed(KeyCode::Space),
+            is_key_released(KeyCode::Z)
+                || is_key_released(KeyCode::Y)
+                || is_key_released(KeyCode::Space),
+            is_key_down(KeyCode::X),
+            is_key_pressed(KeyCode::X),
+            is_key_pressed(KeyCode::V) || is_key_pressed(KeyCode::LeftShift),
+            is_key_down(KeyCode::C),
+            is_key_pressed(KeyCode::C),
+        ),
+        ControlScheme::LeftHanded => (
+            is_key_down(KeyCode::Space),
+            is_key_pressed(KeyCode::Space),
+            is_key_released(KeyCode::Space),
+            is_key_down(KeyCode::A) || is_key_down(KeyCode::F),
+            is_key_pressed(KeyCode::A) || is_key_pressed(KeyCode::F),
+            is_key_pressed(KeyCode::S) || is_key_pressed(KeyCode::G),
+            is_key_down(KeyCode::D) || is_key_down(KeyCode::E),
+            is_key_pressed(KeyCode::D) || is_key_pressed(KeyCode::E),
+        ),
+    };
+
+    InputState {
+        left,
+        right,
+        up,
+        down,
+        left_pressed,
+        right_pressed,
+        up_pressed,
+        down_pressed,
+        jump_held,
+        jump_pressed,
+        jump_released,
+        shoot_held,
+        shoot_pressed,
+        mega_pressed,
+        whip_held,
+        whip_pressed,
         pause_pressed: is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P),
         confirm_pressed: is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space),
         restart_pressed: is_key_pressed(KeyCode::R),
@@ -94,16 +172,25 @@ async fn main() {
         if is_key_pressed(KeyCode::F8) {
             state.display.toggle_debug_overlay();
         }
+        if is_key_pressed(KeyCode::F5) {
+            state.request_asset_reload = true;
+        }
         if is_key_pressed(KeyCode::M) {
             state.display.toggle_muted();
         }
 
-        let mut input = gather_keyboard_input();
+        let mut input = gather_keyboard_input(state.save_data.settings.control_scheme);
         let pad_input = pad.poll();
         input.merge(&pad_input);
         state.gamepad_name = pad.connected_name();
 
         state.step(get_frame_time(), &input);
+
+        if state.request_asset_reload {
+            state.request_asset_reload = false;
+            assets = AssetManager::load().await;
+            state.show_toast("ASSETS NEU GELADEN!", 2.2);
+        }
 
         if state.save_dirty {
             state.save_dirty = false;
@@ -119,12 +206,17 @@ async fn main() {
         }
 
         let events = state.drain_events();
-        assets.handle_events(&events, state.display.muted);
+        assets.handle_events(
+            &events,
+            state.display.muted,
+            state.save_data.settings.sfx_volume,
+        );
         assets.sync_bgm(
             state.screen,
             state.current_stage,
             state.boss.active,
             state.display.muted,
+            state.save_data.settings.bgm_volume,
         );
 
         if state.screen == GameScreen::Title && is_key_pressed(KeyCode::Q) {

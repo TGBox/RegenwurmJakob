@@ -1,33 +1,70 @@
-name: CI
+name: CI & WASM Build
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, develop]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
 
 jobs:
   check-and-test:
+    name: Format, Clippy, Tests & Release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux System Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev pkg-config
-
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Format Check
+          components: rustfmt, clippy
+      - name: Install Linux audio and X11 dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libgl1-mesa-dev
+      - name: Check formatting
         run: cargo fmt --all -- --check
-
-      - name: Clippy Lint
+      - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
-
-      - name: Run Tests
+      - name: Run unit tests
         run: cargo test
+      - name: Build native release
+        run: cargo build --release
+
+  build-wasm:
+    name: Build WASM Browser Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build wasm32 release
+        run: cargo build --target wasm32-unknown-unknown --release
+      - name: Package web bundle
+        run: cp target/wasm32-unknown-unknown/release/RegenwurmJakob.wasm web/RegenwurmJakob.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regenwurm-jakob-wasm
+          path: web/
+
+  deploy-pages:
+    name: Deploy WASM to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [check-and-test, build-wasm]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: regenwurm-jakob-wasm
+          path: web/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -63,11 +63,12 @@ pub const WHIP_COOLDOWN: f32 = 0.30;
 pub const WHIP_REACH: f32 = 76.0;
 pub const WHIP_DAMAGE: i32 = 3;
 
-pub const WHIP_SWING_LATCH_RADIUS: f32 = 104.0;
+pub const WHIP_SWING_LATCH_RADIUS: f32 = 165.0;
 pub const WHIP_SWING_GRAVITY: f32 = 920.0;
-pub const WHIP_SWING_PUMP: f32 = 6.2;
-pub const WHIP_SWING_DAMPING: f32 = 0.995;
+pub const WHIP_SWING_PUMP: f32 = 8.5;
+pub const WHIP_SWING_DAMPING: f32 = 0.997;
 pub const WHIP_SWING_COOLDOWN: f32 = 0.22;
+pub const WHIP_SWING_MIN_HOLD_TIME: f32 = 0.22;
 
 pub const TIRE_BOUNCE_VEL: f32 = -820.0;
 pub const TIRE_SUPER_BOUNCE_VEL: f32 = -1020.0;
