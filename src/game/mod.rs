@@ -10,6 +10,7 @@ pub mod level;
 pub mod math;
 pub mod player;
 pub mod save;
+pub mod snot_a_problem;
 
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,7 @@ use level::{LevelData, PlatformKind, StageId};
 use math::{approach, Rect, Vec2};
 use player::{Facing, Player, WhipSwing};
 use save::SaveData;
+use snot_a_problem::SnotAProblemState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameScreen {
@@ -43,6 +45,7 @@ pub enum GameScreen {
     Controls,
     Playing,
     AndyAsteroids,
+    SnotAProblem,
     Paused,
     LevelClear,
     CampaignClear,
@@ -73,6 +76,8 @@ pub enum GameEvent {
     RocketBoost,
     FireballFired,
     RaceFinished,
+    SubBump,
+    BungeeSnap,
     MenuMove,
     MenuSelect,
 }
@@ -183,6 +188,7 @@ pub struct GameState {
     pub boss: ChuckBoss,
     pub cow_finale: CowOrbitFinale,
     pub andy_race: AndyAsteroidsState,
+    pub snot_duel: SnotAProblemState,
     pub camera: GameCamera,
     pub effects: EffectsState,
     pub projectiles: Vec<Projectile>,
@@ -197,7 +203,7 @@ pub struct GameState {
     pub cow_launched: bool,
     pub current_checkpoint: Vec2,
     pub boss_arena_locked: bool,
-    pub paused_from_asteroids: bool,
+    pub paused_from_screen: GameScreen,
     pub menu_cursor: usize,
     pub should_exit: bool,
     pub request_fullscreen_toggle: bool,
@@ -224,6 +230,7 @@ impl GameState {
             boss,
             cow_finale: CowOrbitFinale::new(),
             andy_race: AndyAsteroidsState::new(),
+            snot_duel: SnotAProblemState::new(),
             camera,
             effects: EffectsState::new(),
             projectiles: Vec::new(),
@@ -238,7 +245,7 @@ impl GameState {
             cow_launched: false,
             current_checkpoint,
             boss_arena_locked: false,
-            paused_from_asteroids: false,
+            paused_from_screen: GameScreen::Playing,
             menu_cursor: 0,
             should_exit: false,
             request_fullscreen_toggle: false,
@@ -270,7 +277,7 @@ impl GameState {
         };
 
         self.current_stage = stage;
-        self.paused_from_asteroids = false;
+        self.paused_from_screen = GameScreen::Playing;
         self.accumulator = 0.0;
         self.latched_input = InputState::default();
         self.heli_sfx_timer = 0.0;
@@ -281,11 +288,12 @@ impl GameState {
         self.cow_launched = false;
 
         match stage {
-            StageId::NewJunkCity | StageId::WhatTheHeck => {
+            StageId::NewJunkCity | StageId::WhatTheHeck | StageId::DownTheTubes => {
                 self.level = match stage {
                     StageId::NewJunkCity => LevelData::build_new_junk_city(),
                     StageId::WhatTheHeck => LevelData::build_what_the_heck(),
-                    StageId::AndyAsteroids => unreachable!(),
+                    StageId::DownTheTubes => LevelData::build_down_the_tubes(),
+                    StageId::AndyAsteroids | StageId::SnotAProblem => unreachable!(),
                 };
                 self.player = Player::new(self.level.player_spawn);
                 self.player.lives = prev_lives;
@@ -303,6 +311,11 @@ impl GameState {
                 self.player.lives = prev_lives;
                 self.andy_race = AndyAsteroidsState::new();
                 self.screen = GameScreen::AndyAsteroids;
+            }
+            StageId::SnotAProblem => {
+                self.player.lives = prev_lives;
+                self.snot_duel = SnotAProblemState::new();
+                self.screen = GameScreen::SnotAProblem;
             }
         }
     }
@@ -362,7 +375,7 @@ impl GameState {
             GameScreen::AndyAsteroids => {
                 self.sim_time += clamped_dt;
                 if input.pause_pressed {
-                    self.paused_from_asteroids = true;
+                    self.paused_from_screen = GameScreen::AndyAsteroids;
                     self.screen = GameScreen::Paused;
                     self.menu_cursor = 0;
                     self.events.push(GameEvent::MenuSelect);
@@ -395,9 +408,59 @@ impl GameState {
                     }
                 }
             }
+            GameScreen::SnotAProblem => {
+                self.sim_time += clamped_dt;
+                if input.pause_pressed {
+                    self.paused_from_screen = GameScreen::SnotAProblem;
+                    self.screen = GameScreen::Paused;
+                    self.menu_cursor = 0;
+                    self.events.push(GameEvent::MenuSelect);
+                    return;
+                }
+                if input.restart_pressed {
+                    self.start_stage(StageId::SnotAProblem, false);
+                    self.events.push(GameEvent::MenuSelect);
+                    return;
+                }
+
+                self.latched_input.merge_latched(input);
+                self.accumulator += clamped_dt;
+                while self.accumulator >= FIXED_DT {
+                    let mut step_input = *input;
+                    step_input.merge_latched(&self.latched_input);
+                    self.latched_input.consume_edges();
+                    self.elapsed_time += FIXED_DT;
+                    self.snot_duel.step(FIXED_DT, &step_input, &mut self.events);
+                    self.score = self.snot_duel.score_gained;
+                    self.accumulator -= FIXED_DT;
+                    if self.snot_duel.player_cord_snapped {
+                        self.player.lives -= 1;
+                        if self.player.lives > 0 {
+                            let cur_round = self.snot_duel.round;
+                            self.snot_duel.reset_round(cur_round);
+                        } else {
+                            self.record_run(false);
+                            self.screen = GameScreen::GameOver;
+                            self.menu_cursor = 0;
+                        }
+                        break;
+                    }
+                    if self.snot_duel.finished {
+                        self.record_run(true);
+                        if self.campaign_mode {
+                            self.campaign_score += self.score;
+                            self.screen = GameScreen::CampaignClear;
+                        } else {
+                            self.screen = GameScreen::LevelClear;
+                        }
+                        self.menu_cursor = 0;
+                        break;
+                    }
+                }
+            }
             GameScreen::Playing => {
                 if input.pause_pressed {
-                    self.paused_from_asteroids = false;
+                    self.paused_from_screen = GameScreen::Playing;
                     self.screen = GameScreen::Paused;
                     self.menu_cursor = 0;
                     self.events.push(GameEvent::MenuSelect);
@@ -460,7 +523,7 @@ impl GameState {
     }
 
     fn step_level_select(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 4; // 3 stages + Back
+        const ITEM_COUNT: usize = 6; // 5 stages + Back
         if input.up_pressed {
             self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
             self.events.push(GameEvent::MenuMove);
@@ -477,7 +540,7 @@ impl GameState {
         }
         if input.confirm_pressed {
             self.events.push(GameEvent::MenuSelect);
-            if self.menu_cursor < 3 {
+            if self.menu_cursor < StageId::ALL.len() {
                 self.campaign_mode = false;
                 self.campaign_score = 0;
                 self.start_stage(StageId::ALL[self.menu_cursor], false);
@@ -506,11 +569,7 @@ impl GameState {
 
     fn step_pause_menu(&mut self, input: &InputState) {
         const ITEM_COUNT: usize = 5;
-        let resume_screen = if self.paused_from_asteroids {
-            GameScreen::AndyAsteroids
-        } else {
-            GameScreen::Playing
-        };
+        let resume_screen = self.paused_from_screen;
         if input.pause_pressed {
             self.screen = resume_screen;
             self.events.push(GameEvent::MenuSelect);
@@ -713,8 +772,10 @@ impl GameState {
             self.try_fire_mega_plasma();
         }
 
-        // Movement: either Whip-Swing Pendulum OR standard Platformer Physics.
-        if self.player.swing.is_some() {
+        // Movement: Submarine 360° thruster, Whip-Swing Pendulum, OR standard Platformer Physics.
+        if self.player.in_submarine {
+            self.update_submarine_physics(dt, move_x, move_y);
+        } else if self.player.swing.is_some() {
             self.update_whip_swing_physics(dt, move_x, move_y, input);
         } else {
             self.update_platformer_physics(dt, move_x, move_y, input);
@@ -722,6 +783,65 @@ impl GameState {
 
         self.check_environmental_interactions();
         self.player.update_visual_state(dt);
+    }
+
+    fn update_submarine_physics(&mut self, dt: f32, move_x: i8, move_y: i8) {
+        self.player.sub_wall_cooldown = (self.player.sub_wall_cooldown - dt).max(0.0);
+        self.player.sub_oxygen = (self.player.sub_oxygen - 6.5 * dt).max(0.0);
+        if self.player.sub_oxygen <= 0.0 || self.player.sub_hull <= 0.0 {
+            self.player.health = 0;
+            return;
+        }
+
+        let dir = Vec2::new(move_x as f32, move_y as f32).normalized_or_zero();
+        let target_vx = dir.x * 235.0;
+        let target_vy = dir.y * 210.0;
+        self.player.vel.x = approach(self.player.vel.x, target_vx, 720.0 * dt);
+        self.player.vel.y = approach(self.player.vel.y, target_vy, 720.0 * dt);
+        self.player.on_ground = false;
+        self.player.crouching = false;
+        self.player.helicopter_active = false;
+
+        let mut bumped = false;
+        self.player.pos.x += self.player.vel.x * dt;
+        let mut p_box = self.player.hitbox();
+        for plat in &self.level.platforms {
+            if plat.kind == PlatformKind::Solid && p_box.intersects(plat.rect) {
+                if self.player.vel.x > 0.0 {
+                    self.player.pos.x = plat.rect.x - PLAYER_WIDTH;
+                } else {
+                    self.player.pos.x = plat.rect.right();
+                }
+                self.player.vel.x = -self.player.vel.x * 0.55;
+                bumped = true;
+                p_box = self.player.hitbox();
+            }
+        }
+
+        self.player.pos.y += self.player.vel.y * dt;
+        p_box = self.player.hitbox();
+        for plat in &self.level.platforms {
+            if plat.kind == PlatformKind::Solid && p_box.intersects(plat.rect) {
+                if self.player.vel.y > 0.0 {
+                    self.player.pos.y = plat.rect.y - PLAYER_HEIGHT;
+                } else {
+                    self.player.pos.y = plat.rect.bottom();
+                }
+                self.player.vel.y = -self.player.vel.y * 0.55;
+                bumped = true;
+                p_box = self.player.hitbox();
+            }
+        }
+
+        if bumped && self.player.sub_wall_cooldown <= 0.0 {
+            self.player.sub_wall_cooldown = 0.55;
+            self.player.sub_hull = (self.player.sub_hull - 18.0).max(0.0);
+            self.camera.add_trauma(0.32);
+            self.events.push(GameEvent::SubBump);
+            if self.player.sub_hull <= 0.0 {
+                self.player.health = 0;
+            }
+        }
     }
 
     fn try_latch_whip_hook(&mut self) -> bool {
@@ -1108,6 +1228,51 @@ impl GameState {
             let dir = -self.player.facing.sign();
             if self.damage_player(dmg, dir) {
                 self.player.vel.y = -390.0;
+            }
+        }
+
+        // Bathysphere Submarine Docks & AirStations (Down the Tubes).
+        for dock in &mut self.level.submarine_docks {
+            if !dock.used && p_box.intersects(dock.rect) {
+                dock.used = true;
+                self.player.in_submarine = dock.enter;
+                if dock.enter {
+                    self.player.sub_oxygen = 100.0;
+                    self.player.sub_hull = 100.0;
+                    self.player.swing = None;
+                    self.effects.spawn_floating_text(
+                        self.player.center(),
+                        "U-BOOT AKTIV!",
+                        [110, 240, 255],
+                        1.2,
+                    );
+                } else {
+                    self.effects.spawn_floating_text(
+                        self.player.center(),
+                        "U-BOOT VERLASSEN",
+                        [110, 255, 160],
+                        1.1,
+                    );
+                }
+                self.events.push(GameEvent::CheckpointActivated);
+            }
+        }
+
+        if self.player.in_submarine {
+            for station in &self.level.air_stations {
+                if p_box.intersects(station.rect)
+                    && (self.player.sub_oxygen < 99.0 || self.player.sub_hull < 99.0)
+                {
+                    self.player.sub_oxygen = 100.0;
+                    self.player.sub_hull = (self.player.sub_hull + 25.0).min(100.0);
+                    self.effects.spawn_floating_text(
+                        station.rect.center(),
+                        "LUFT 100%!",
+                        [115, 255, 200],
+                        1.0,
+                    );
+                    self.events.push(GameEvent::PickupCollected);
+                }
             }
         }
 
@@ -1547,6 +1712,30 @@ impl GameState {
                         });
                         fired_fireball = true;
                     }
+                }
+                EnemyKind::TubeFish => {
+                    let dist = enemy.center().distance(player_center);
+                    if dist < 210.0 {
+                        let dir = (player_center - enemy.center()).normalized_or_zero();
+                        enemy.vel = dir * 130.0;
+                        enemy.pos += enemy.vel * dt;
+                    } else {
+                        if enemy.pos.x <= enemy.patrol_min_x {
+                            enemy.vel.x = 90.0;
+                        } else if enemy.pos.x >= enemy.patrol_max_x {
+                            enemy.vel.x = -90.0;
+                        } else if enemy.vel.x.abs() < 10.0 {
+                            enemy.vel.x = 90.0;
+                        }
+                        enemy.pos.x += enemy.vel.x * dt;
+                        let target_y = enemy.home_pos.y + (enemy.state_timer * 3.0).sin() * 18.0;
+                        enemy.pos.y = approach(enemy.pos.y, target_y, 80.0 * dt);
+                    }
+                    enemy.facing = if enemy.vel.x >= 0.0 {
+                        Facing::Right
+                    } else {
+                        Facing::Left
+                    };
                 }
             }
 

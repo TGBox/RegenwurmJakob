@@ -104,6 +104,10 @@ pub struct Player {
     pub scale_x: f32,
     pub scale_y: f32,
     pub muzzle_flash_timer: f32,
+    pub in_submarine: bool,
+    pub sub_oxygen: f32,
+    pub sub_hull: f32,
+    pub sub_wall_cooldown: f32,
 }
 
 impl Player {
@@ -137,6 +141,10 @@ impl Player {
             scale_x: 1.0,
             scale_y: 1.0,
             muzzle_flash_timer: 0.0,
+            in_submarine: false,
+            sub_oxygen: 100.0,
+            sub_hull: 100.0,
+            sub_wall_cooldown: 0.0,
         }
     }
 
@@ -162,6 +170,10 @@ impl Player {
         self.anim_state = PlayerAnimState::Idle;
         self.scale_x = 1.0;
         self.scale_y = 1.0;
+        self.in_submarine = false;
+        self.sub_oxygen = 100.0;
+        self.sub_hull = 100.0;
+        self.sub_wall_cooldown = 0.0;
     }
 
     pub fn current_height(&self) -> f32 {

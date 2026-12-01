@@ -36,11 +36,12 @@ pub fn draw_hud_and_screens(
     match state.screen {
         GameScreen::Playing => draw_playing_hud(state, assets, view_w),
         GameScreen::AndyAsteroids => draw_asteroids_hud(state, assets, view_w),
+        GameScreen::SnotAProblem => draw_snot_hud(state, assets, view_w),
         GameScreen::Paused => {
-            if state.paused_from_asteroids {
-                draw_asteroids_hud(state, assets, view_w);
-            } else {
-                draw_playing_hud(state, assets, view_w);
+            match state.paused_from_screen {
+                GameScreen::AndyAsteroids => draw_asteroids_hud(state, assets, view_w),
+                GameScreen::SnotAProblem => draw_snot_hud(state, assets, view_w),
+                _ => draw_playing_hud(state, assets, view_w),
             }
             draw_pause_overlay(state, assets, view_w);
         }
@@ -127,8 +128,10 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let zone = state.current_zone();
     let stage_short = match state.current_stage {
         StageId::NewJunkCity => "NEW JUNK CITY",
-        StageId::WhatTheHeck => "WHAT THE HECK?",
         StageId::AndyAsteroids => "ANDY ASTEROIDS",
+        StageId::WhatTheHeck => "WHAT THE HECK?",
+        StageId::DownTheTubes => "DOWN THE TUBES",
+        StageId::SnotAProblem => "SNOT A PROBLEM",
     };
     let zone_label = if compact {
         format!("ZONE {zone}")
@@ -206,6 +209,68 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         );
     }
 
+    if state.player.in_submarine {
+        let sub_y = if state.display.muted { 54.0 } else { 38.0 };
+        let bar_w = if compact { 84.0 } else { 104.0 };
+        let oxy = state.player.sub_oxygen.clamp(0.0, 100.0);
+        let hull = state.player.sub_hull.clamp(0.0, 100.0);
+        draw_rectangle(
+            6.0,
+            sub_y - 2.0,
+            bar_w * 2.0 + 26.0,
+            24.0,
+            Color::from_rgba(8, 20, 34, 190),
+        );
+        font.draw_text_shadow(
+            &format!("SAUERSTOFF {}%", oxy.round() as i32),
+            10.0,
+            sub_y,
+            0.9,
+            Color::from_rgba(120, 235, 255, 255),
+        );
+        draw_rectangle(
+            10.0,
+            sub_y + 11.0,
+            bar_w,
+            6.0,
+            Color::from_rgba(20, 34, 48, 255),
+        );
+        draw_rectangle(
+            11.0,
+            sub_y + 12.0,
+            (oxy / 100.0) * (bar_w - 2.0),
+            4.0,
+            if oxy < 25.0 {
+                Color::from_rgba(255, 85, 85, 255)
+            } else {
+                Color::from_rgba(80, 225, 255, 255)
+            },
+        );
+
+        let hull_x = 18.0 + bar_w;
+        font.draw_text_shadow(
+            &format!("HÜLLE {}%", hull.round() as i32),
+            hull_x,
+            sub_y,
+            0.9,
+            Color::from_rgba(255, 190, 95, 255),
+        );
+        draw_rectangle(
+            hull_x,
+            sub_y + 11.0,
+            bar_w,
+            6.0,
+            Color::from_rgba(40, 26, 20, 255),
+        );
+        draw_rectangle(
+            hull_x + 1.0,
+            sub_y + 12.0,
+            (hull / 100.0) * (bar_w - 2.0),
+            4.0,
+            Color::from_rgba(255, 155, 65, 255),
+        );
+    }
+
     if state.boss.active && state.boss.phase != BossPhase::Defeated {
         let bw = 280.0;
         let bx = (view_w - bw) * 0.5;
@@ -220,6 +285,7 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         let boss_title = match state.boss.kind {
             BossKind::Chuck => "CHUCK — SCHROTTPLATZ-KÖNIG",
             BossKind::EvilTheCat => "EVIL THE CAT — HÖLLENFÜRST",
+            BossKind::MechaFeline => "MECHA-KATZE & BOB DER GOLDFISCH",
         };
         font.draw_centered_shadow(
             boss_title,
@@ -237,6 +303,85 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         };
         draw_rectangle(bx + 1.0, by + 1.0, fill, 8.0, boss_bar_col);
     }
+}
+
+fn draw_snot_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
+    let font = &assets.font;
+    let duel = &state.snot_duel;
+    let compact = view_w < 560.0;
+    draw_rectangle(0.0, 0.0, view_w, 38.0, Color::from_rgba(14, 24, 16, 205));
+    draw_line(
+        0.0,
+        38.0,
+        view_w,
+        38.0,
+        1.5,
+        Color::from_rgba(115, 230, 95, 220),
+    );
+
+    assets.draw_sprite(SpriteKey::ExtraLife, 8.0, 7.0, 18.0, 20.0, false, WHITE);
+    font.draw_text_shadow(
+        &format!("x{}", state.player.lives),
+        28.0,
+        11.0,
+        1.4,
+        Color::from_rgba(255, 225, 110, 255),
+    );
+
+    let bar_w = if compact { 90.0 } else { 115.0 };
+    let jim_hp = duel.jim_cord_hp.clamp(0, 100);
+    font.draw_text_shadow(
+        &format!("JIM SEIL {jim_hp}%"),
+        62.0,
+        6.0,
+        0.95,
+        Color::from_rgba(130, 240, 255, 255),
+    );
+    draw_rectangle(62.0, 20.0, bar_w, 8.0, Color::from_rgba(28, 32, 42, 255));
+    draw_rectangle(
+        63.0,
+        21.0,
+        (jim_hp as f32 / 100.0) * (bar_w - 2.0),
+        6.0,
+        if jim_hp <= 30 {
+            Color::from_rgba(255, 80, 80, 255)
+        } else {
+            Color::from_rgba(95, 240, 130, 255)
+        },
+    );
+
+    font.draw_centered_shadow(
+        &format!("SNOT A PROBLEM — RUNDE {}/{}", duel.round, duel.max_rounds),
+        view_w * 0.5,
+        6.0,
+        if compact { 0.95 } else { 1.1 },
+        Color::from_rgba(180, 255, 135, 255),
+    );
+    font.draw_centered_shadow(
+        &format!("PUNKTE: {:06}", state.score),
+        view_w * 0.5,
+        21.0,
+        1.0,
+        WHITE,
+    );
+
+    let mucus_hp = duel.mucus_cord_hp.clamp(0, 100);
+    let rx = view_w - bar_w - 10.0;
+    font.draw_text_shadow(
+        &format!("MAJOR MUCUS {mucus_hp}%"),
+        rx,
+        6.0,
+        0.95,
+        Color::from_rgba(175, 255, 95, 255),
+    );
+    draw_rectangle(rx, 20.0, bar_w, 8.0, Color::from_rgba(28, 38, 24, 255));
+    draw_rectangle(
+        rx + 1.0,
+        21.0,
+        (mucus_hp as f32 / 100.0) * (bar_w - 2.0),
+        6.0,
+        Color::from_rgba(155, 240, 75, 255),
+    );
 }
 
 fn draw_asteroids_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
@@ -426,7 +571,7 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
     );
 
     for (idx, stage) in StageId::ALL.iter().enumerate() {
-        let y = 92.0 + idx as f32 * 52.0;
+        let y = 66.0 + idx as f32 * 40.0;
         let selected = state.menu_cursor == idx;
         let col = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -447,7 +592,7 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
             &title,
             view_w * 0.5,
             y,
-            if compact { 1.15 } else { 1.35 },
+            if compact { 1.05 } else { 1.2 },
             col,
         );
 
@@ -459,13 +604,13 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
         font.draw_centered_shadow(
             &format!("{done_tag}  REKORD: {best_score:06}  BESTZEIT: {best_time}"),
             view_w * 0.5,
-            y + 20.0,
-            if compact { 0.85 } else { 1.0 },
+            y + 17.0,
+            if compact { 0.78 } else { 0.9 },
             Color::from_rgba(170, 200, 235, 255),
         );
     }
 
-    let back_selected = state.menu_cursor == 3;
+    let back_selected = state.menu_cursor == StageId::ALL.len();
     let back_text = if back_selected {
         "> ZURÜCK <"
     } else {
@@ -474,8 +619,8 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
     font.draw_centered_shadow(
         back_text,
         view_w * 0.5,
-        282.0,
-        1.4,
+        292.0,
+        1.35,
         if back_selected {
             Color::from_rgba(115, 255, 145, 255)
         } else {
@@ -516,7 +661,9 @@ fn draw_high_scores_screen(state: &GameState, assets: &AssetManager, view_w: f32
             let stage_name = match entry.stage_index {
                 0 => "NEW JUNK CITY",
                 1 => "ANDY ASTEROIDS",
-                _ => "WHAT THE HECK?",
+                2 => "WHAT THE HECK?",
+                3 => "DOWN THE TUBES",
+                _ => "SNOT A PROBLEM",
             };
             let mins = (entry.elapsed_secs as u32) / 60;
             let secs = (entry.elapsed_secs as u32) % 60;
@@ -748,6 +895,8 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
             }
         }
         StageId::WhatTheHeck => "WHAT THE HECK? ABGESCHLOSSEN — EVIL THE CAT BESIEGT!",
+        StageId::DownTheTubes => "DOWN THE TUBES ABGESCHLOSSEN — MECHA-KATZE BESIEGT!",
+        StageId::SnotAProblem => "SNOT A PROBLEM ABGESCHLOSSEN — MAJOR MUCUS BESIEGT!",
     };
     font.draw_centered_shadow(
         subtitle,
@@ -807,7 +956,7 @@ fn draw_campaign_clear_screen(state: &GameState, assets: &AssetManager, view_w: 
         Color::from_rgba(115, 255, 145, 255),
     );
     font.draw_centered_shadow(
-        "CHUCK & EVIL THE CAT BESIEGT!",
+        "ALLE 5 LEVEL & BOSSE GESCHAFFT!",
         view_w * 0.5,
         96.0,
         1.2,

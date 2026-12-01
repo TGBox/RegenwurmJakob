@@ -1,5 +1,7 @@
 //! Persistent highscore leaderboard and per-stage completion records (`save_data.cfg`).
 
+pub const STAGE_COUNT: usize = 5;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct HighScoreEntry {
     pub score: u32,
@@ -11,9 +13,9 @@ pub struct HighScoreEntry {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SaveData {
     pub high_scores: Vec<HighScoreEntry>,
-    pub best_stage_scores: [u32; 3],
-    pub best_stage_times: [Option<f32>; 3],
-    pub completed_stages: [bool; 3],
+    pub best_stage_scores: [u32; STAGE_COUNT],
+    pub best_stage_times: [Option<f32>; STAGE_COUNT],
+    pub completed_stages: [bool; STAGE_COUNT],
 }
 
 impl SaveData {
@@ -29,7 +31,7 @@ impl SaveData {
         if score > 0 {
             self.high_scores.push(HighScoreEntry {
                 score,
-                stage_index: stage_index.min(2),
+                stage_index: stage_index.min(STAGE_COUNT - 1),
                 elapsed_secs: elapsed_secs.max(0.0),
                 cow_launched,
             });
@@ -41,7 +43,7 @@ impl SaveData {
             self.high_scores.truncate(5);
         }
 
-        if stage_index < 3 {
+        if stage_index < STAGE_COUNT {
             if score > self.best_stage_scores[stage_index] {
                 self.best_stage_scores[stage_index] = score;
             }
@@ -59,9 +61,10 @@ impl SaveData {
     }
 
     /// Serializes save data into a human-readable line-based format.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn serialize(&self) -> String {
         let mut out = String::from("# RegenwurmJakob Save Data\n");
-        for i in 0..3 {
+        for i in 0..STAGE_COUNT {
             let time_str = match self.best_stage_times[i] {
                 Some(t) => format!("{t:.2}"),
                 None => "-".to_owned(),
@@ -80,7 +83,8 @@ impl SaveData {
         out
     }
 
-    /// Parses save data defensively, skipping malformed lines without panicking.
+    /// Parses save data defensively (backwards-compatible with 3-stage files), skipping corrupt lines.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn deserialize(content: &str) -> Self {
         let mut data = Self::default();
         for raw_line in content.lines() {
@@ -96,7 +100,7 @@ impl SaveData {
                         done_s.parse::<u8>(),
                         score_s.parse::<u32>(),
                     ) {
-                        if idx < 3 {
+                        if idx < STAGE_COUNT {
                             data.completed_stages[idx] = done != 0;
                             data.best_stage_scores[idx] = best_score;
                             if *time_s != "-" {
@@ -119,7 +123,7 @@ impl SaveData {
                         if elapsed_secs.is_finite() {
                             data.high_scores.push(HighScoreEntry {
                                 score,
-                                stage_index: stage_index.min(2),
+                                stage_index: stage_index.min(STAGE_COUNT - 1),
                                 elapsed_secs: elapsed_secs.max(0.0),
                                 cow_launched: cow != 0,
                             });
@@ -147,14 +151,15 @@ mod tests {
     fn test_save_roundtrip_and_top_five_sorting() {
         let mut save = SaveData::default();
         for (i, pts) in [1200_u32, 5400, 3100, 9200, 4100, 7500].iter().enumerate() {
-            save.record_run(i % 3, *pts, 45.0 + i as f32, i % 2 == 0, true);
+            save.record_run(i % STAGE_COUNT, *pts, 45.0 + i as f32, i % 2 == 0, true);
         }
 
         assert_eq!(save.high_scores.len(), 5);
         assert_eq!(save.high_scores[0].score, 9200);
         assert_eq!(save.high_scores[4].score, 3100);
         assert!(save.completed_stages[0]);
-        assert_eq!(save.best_stage_scores[0], 9200);
+        assert!(save.completed_stages[4]);
+        assert_eq!(save.best_stage_scores[3], 9200);
 
         let encoded = save.serialize();
         let decoded = SaveData::deserialize(&encoded);
@@ -162,12 +167,16 @@ mod tests {
     }
 
     #[test]
-    fn test_save_deserialize_handles_corrupt_lines_gracefully() {
-        let corrupt = "garbage\nstage,0,1,4200,not_a_float\nscore,999,0,12.5,1\nstage,99,1,1,1.0\n";
+    fn test_save_deserialize_handles_corrupt_and_legacy_three_stage_lines() {
+        let corrupt = "garbage\nstage,0,1,4200,not_a_float\nstage,2,1,7100,88.50\nscore,999,0,12.5,1\nstage,99,1,1,1.0\n";
         let decoded = SaveData::deserialize(corrupt);
         assert!(decoded.completed_stages[0]);
         assert_eq!(decoded.best_stage_scores[0], 4200);
         assert_eq!(decoded.best_stage_times[0], None);
+        assert!(decoded.completed_stages[2]);
+        assert_eq!(decoded.best_stage_scores[2], 7100);
+        assert_eq!(decoded.best_stage_times[2], Some(88.5));
+        assert!(!decoded.completed_stages[4]);
         assert_eq!(decoded.high_scores.len(), 1);
         assert_eq!(decoded.high_scores[0].score, 999);
     }

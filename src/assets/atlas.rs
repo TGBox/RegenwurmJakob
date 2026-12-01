@@ -46,10 +46,20 @@ pub enum SpriteKey {
     Asteroid,
     BoostRing,
     HellBell,
+    // Level 3 (Down the Tubes) & Level 4 (Snot a Problem)
+    Submarine,
+    TubeFish1,
+    TubeFish2,
+    MechaCatIdle,
+    MechaCatAttack,
+    GoldfishBob,
+    AirStation,
+    MajorMucus,
+    SlimeMonster,
 }
 
 impl SpriteKey {
-    pub const ALL: [SpriteKey; 39] = [
+    pub const ALL: [SpriteKey; 48] = [
         SpriteKey::JimIdle,
         SpriteKey::JimRun1,
         SpriteKey::JimRun2,
@@ -89,6 +99,15 @@ impl SpriteKey {
         SpriteKey::Asteroid,
         SpriteKey::BoostRing,
         SpriteKey::HellBell,
+        SpriteKey::Submarine,
+        SpriteKey::TubeFish1,
+        SpriteKey::TubeFish2,
+        SpriteKey::MechaCatIdle,
+        SpriteKey::MechaCatAttack,
+        SpriteKey::GoldfishBob,
+        SpriteKey::AirStation,
+        SpriteKey::MajorMucus,
+        SpriteKey::SlimeMonster,
     ];
 
     pub fn from_key_str(s: &str) -> Option<Self> {
@@ -132,6 +151,15 @@ impl SpriteKey {
             "asteroid" => Some(Self::Asteroid),
             "boost_ring" => Some(Self::BoostRing),
             "hell_bell" => Some(Self::HellBell),
+            "submarine" => Some(Self::Submarine),
+            "tube_fish_0" => Some(Self::TubeFish1),
+            "tube_fish_1" => Some(Self::TubeFish2),
+            "mecha_cat_idle" => Some(Self::MechaCatIdle),
+            "mecha_cat_attack" => Some(Self::MechaCatAttack),
+            "goldfish_bob" => Some(Self::GoldfishBob),
+            "air_station" => Some(Self::AirStation),
+            "major_mucus" => Some(Self::MajorMucus),
+            "slime_monster" => Some(Self::SlimeMonster),
             _ => None,
         }
     }

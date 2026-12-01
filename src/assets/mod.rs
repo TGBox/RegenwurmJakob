@@ -29,6 +29,8 @@ enum BgmTrack {
     NewJunkCity,
     AndyAsteroids,
     WhatTheHeck,
+    DownTheTubes,
+    SnotAProblem,
     Boss,
 }
 
@@ -178,6 +180,8 @@ impl AssetManager {
                 GameEvent::RocketBoost => SoundKey::RocketBoost,
                 GameEvent::FireballFired => SoundKey::Fireball,
                 GameEvent::RaceFinished => SoundKey::GroovyFanfare,
+                GameEvent::SubBump => SoundKey::SubBump,
+                GameEvent::BungeeSnap => SoundKey::BungeeSnap,
                 GameEvent::MenuMove => SoundKey::MenuMove,
                 GameEvent::MenuSelect => SoundKey::MenuSelect,
             };
@@ -194,6 +198,7 @@ impl AssetManager {
         } else {
             match screen {
                 GameScreen::AndyAsteroids => Some(BgmTrack::AndyAsteroids),
+                GameScreen::SnotAProblem => Some(BgmTrack::SnotAProblem),
                 GameScreen::Playing => Some(if boss_active {
                     BgmTrack::Boss
                 } else {
@@ -201,6 +206,8 @@ impl AssetManager {
                         StageId::NewJunkCity => BgmTrack::NewJunkCity,
                         StageId::AndyAsteroids => BgmTrack::AndyAsteroids,
                         StageId::WhatTheHeck => BgmTrack::WhatTheHeck,
+                        StageId::DownTheTubes => BgmTrack::DownTheTubes,
+                        StageId::SnotAProblem => BgmTrack::SnotAProblem,
                     }
                 }),
                 GameScreen::Paused => self.active_bgm,
@@ -247,6 +254,8 @@ fn track_to_sound_key(track: BgmTrack) -> SoundKey {
         BgmTrack::NewJunkCity => SoundKey::BgmNewJunkCity,
         BgmTrack::AndyAsteroids => SoundKey::BgmAndyAsteroids,
         BgmTrack::WhatTheHeck => SoundKey::BgmWhatTheHeck,
+        BgmTrack::DownTheTubes => SoundKey::BgmDownTheTubes,
+        BgmTrack::SnotAProblem => SoundKey::BgmSnotAProblem,
         BgmTrack::Boss => SoundKey::BgmBoss,
     }
 }

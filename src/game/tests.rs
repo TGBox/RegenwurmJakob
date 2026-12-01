@@ -968,7 +968,7 @@ fn test_andy_asteroids_boost_shield_pickups_and_asteroid_stun() {
 }
 
 #[test]
-fn test_evil_the_cat_flame_dash_and_campaign_clear() {
+fn test_evil_the_cat_flame_dash_advances_to_down_the_tubes() {
     use super::level::StageId;
 
     let mut state = GameState::new();
@@ -987,14 +987,24 @@ fn test_evil_the_cat_flame_dash_and_campaign_clear() {
     step_seconds(&mut state, 2.8, &InputState::default());
     assert!(!state.projectiles.is_empty());
 
-    // Defeat Evil the Cat in campaign mode -> transitions to CampaignClear & saves record.
+    // Defeat Evil the Cat in campaign mode -> transitions to LevelClear and advances to Down the Tubes.
     state.score = 3500;
     state.boss.take_damage(100);
     step_seconds(&mut state, 4.8, &InputState::default());
-    assert_eq!(state.screen, GameScreen::CampaignClear);
-    assert_eq!(state.campaign_score, 11500);
+    assert_eq!(state.screen, GameScreen::LevelClear);
     assert!(state.save_dirty);
     assert!(state.save_data.completed_stages[2]);
+
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Playing);
+    assert_eq!(state.current_stage, StageId::DownTheTubes);
+    assert_eq!(state.campaign_score, 11500);
 }
 
 #[test]
@@ -1014,4 +1024,261 @@ fn test_level_select_launches_chosen_stage() {
     assert_eq!(state.screen, GameScreen::Playing);
     assert_eq!(state.current_stage, StageId::WhatTheHeck);
     assert!(!state.campaign_mode);
+}
+
+#[test]
+fn test_down_the_tubes_level_layout_and_entities() {
+    use super::boss::BossKind;
+    use super::entities::EnemyKind;
+    use super::level::{HazardKind, StageId, StageTheme};
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::DownTheTubes, false);
+    assert_eq!(state.screen, GameScreen::Playing);
+    assert_eq!(state.level.theme, StageTheme::Underwater);
+    assert_eq!(state.boss.kind, BossKind::MechaFeline);
+    assert!(!state.level.air_stations.is_empty());
+    assert!(state.level.submarine_docks.iter().any(|d| d.enter));
+    assert!(state.level.submarine_docks.iter().any(|d| !d.enter));
+    assert!(state
+        .level
+        .hazards
+        .iter()
+        .any(|h| h.kind == HazardKind::UnderwaterMine));
+    assert!(state
+        .level
+        .enemies
+        .iter()
+        .any(|e| e.kind == EnemyKind::TubeFish));
+}
+
+#[test]
+fn test_bathysphere_submarine_entry_thrust_oxygen_air_station_and_exit() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::DownTheTubes, false);
+    assert!(!state.player.in_submarine);
+
+    // Move Jim onto the entry SubmarineDock -> enters Bathysphere.
+    let entry_dock = state
+        .level
+        .submarine_docks
+        .iter()
+        .find(|d| d.enter)
+        .expect("Down the Tubes must have an entry SubmarineDock")
+        .rect;
+    state.player.pos = Vec2::new(entry_dock.x + 8.0, entry_dock.y + 10.0);
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.player.in_submarine);
+
+    // 360-degree thrust movement drains oxygen while moving horizontally and vertically.
+    let start_pos = state.player.pos;
+    let start_oxy = state.player.sub_oxygen;
+    let thrust = InputState {
+        right: true,
+        up: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 0.5, &thrust);
+    assert!(state.player.pos.x > start_pos.x);
+    assert!(state.player.pos.y < start_pos.y);
+    assert!(state.player.sub_oxygen < start_oxy);
+
+    // Touch an AirStation while oxygen/hull are below full -> refills oxygen to 100%.
+    state.player.sub_oxygen = 42.0;
+    state.player.sub_hull = 60.0;
+    let station_rect = state.level.air_stations[0].rect;
+    state.player.pos = Vec2::new(station_rect.x + 4.0, station_rect.y + 4.0);
+    state.events.clear();
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!((state.player.sub_oxygen - 100.0).abs() < 0.25);
+    assert!(state.player.sub_hull > 60.0);
+    assert!(state.events.contains(&GameEvent::PickupCollected));
+
+    // Bump into the solid ceiling platform at speed -> hull drops & SubBump fires.
+    state.player.pos = Vec2::new(4500.0, 448.0);
+    state.player.vel = Vec2::new(0.0, -200.0);
+    state.player.sub_wall_cooldown = 0.0;
+    state.events.clear();
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            up: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.sub_hull < 100.0);
+    assert!(state.events.contains(&GameEvent::SubBump));
+
+    // Reach the exit SubmarineDock -> exits Bathysphere cleanly back to suit mode.
+    let exit_dock = state
+        .level
+        .submarine_docks
+        .iter()
+        .find(|d| !d.enter)
+        .expect("Down the Tubes must have an exit SubmarineDock")
+        .rect;
+    state.player.pos = Vec2::new(exit_dock.x + 8.0, exit_dock.y + 10.0);
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(!state.player.in_submarine);
+}
+
+#[test]
+fn test_mecha_feline_boss_phases_torpedoes_and_defeat() {
+    use super::boss::{BossKind, BossPhase};
+    use super::entities::ProjectileKind;
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::DownTheTubes, false);
+    assert_eq!(state.boss.kind, BossKind::MechaFeline);
+
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 40.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.player.invuln_timer = 15.0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.boss.active);
+
+    // Wait briefly so Mecha-Feline fires torpedoes.
+    step_seconds(&mut state, 2.5, &InputState::default());
+    assert!(state
+        .projectiles
+        .iter()
+        .any(|p| p.kind == ProjectileKind::Torpedo));
+
+    // Phase transitions -> defeat -> Cow Orbit finale -> LevelClear.
+    assert!(!state.boss.take_damage(60));
+    assert_eq!(state.boss.phase, BossPhase::Phase2);
+    assert!(!state.boss.take_damage(40));
+    assert_eq!(state.boss.phase, BossPhase::Phase3);
+    assert!(state.boss.take_damage(60));
+    assert_eq!(state.boss.phase, BossPhase::Defeated);
+
+    step_seconds(&mut state, 4.8, &InputState::default());
+    assert_eq!(state.screen, GameScreen::LevelClear);
+    assert!(state.save_data.completed_stages[3]);
+}
+
+#[test]
+fn test_snot_a_problem_elastic_physics_whip_slam_and_three_round_win() {
+    use super::snot_a_problem::SnotAProblemState;
+
+    let mut duel = SnotAProblemState::new();
+    let mut events = Vec::new();
+    let start_y = duel.jim_y;
+
+    // Elastic bungee physics & horizontal steering work smoothly.
+    for _ in 0..20 {
+        duel.step(
+            FIXED_DT,
+            &InputState {
+                right: true,
+                ..Default::default()
+            },
+            &mut events,
+        );
+    }
+    assert!(duel.jim_x > 220.0);
+    assert!((duel.jim_y - start_y).abs() > 1.0);
+
+    // Whip slam knocks Major Mucus away and scores points.
+    duel.jim_x = duel.mucus_x - 36.0;
+    duel.jim_y = duel.mucus_y;
+    duel.jim_whip_cooldown = 0.0;
+    let prev_vx = duel.mucus_vx;
+    duel.step(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+        &mut events,
+    );
+    assert!(duel.mucus_vx > prev_vx + 200.0);
+    assert!(events.contains(&GameEvent::WhipCrack));
+
+    // Push Major Mucus into wall spikes across all 3 rounds to win the duel.
+    for expected_round in 1..=3 {
+        assert_eq!(duel.round, expected_round);
+        while duel.round == expected_round && !duel.finished {
+            duel.mucus_invuln_timer = 0.0;
+            duel.mucus_x = duel.right_wall_x - 16.0;
+            duel.mucus_vx = 180.0;
+            duel.step(FIXED_DT, &InputState::default(), &mut events);
+        }
+    }
+    assert!(duel.finished);
+    assert!(duel.player_won);
+    assert!(duel.score_gained >= 3000);
+}
+
+#[test]
+fn test_snot_a_problem_jim_cord_snap_reduces_life_and_game_over() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::SnotAProblem, false);
+    assert_eq!(state.screen, GameScreen::SnotAProblem);
+    state.player.lives = 2;
+
+    // Force Jim into left wall spikes with low cord HP -> snaps cord & loses 1 life.
+    state.snot_duel.jim_cord_hp = 10;
+    state.snot_duel.jim_invuln_timer = 0.0;
+    state.snot_duel.jim_x = state.snot_duel.left_wall_x + 14.0;
+    state.step(0.016, &InputState::default());
+    assert_eq!(state.player.lives, 1);
+    assert_eq!(state.screen, GameScreen::SnotAProblem);
+    assert_eq!(state.snot_duel.jim_cord_hp, 100);
+
+    // Snap last life -> transitions to GameOver.
+    state.snot_duel.jim_cord_hp = 10;
+    state.snot_duel.jim_invuln_timer = 0.0;
+    state.snot_duel.jim_x = state.snot_duel.left_wall_x + 14.0;
+    state.step(0.016, &InputState::default());
+    assert_eq!(state.player.lives, 0);
+    assert_eq!(state.screen, GameScreen::GameOver);
+}
+
+#[test]
+fn test_full_five_stage_campaign_progression_to_campaign_clear() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_new_game();
+
+    let confirm = InputState {
+        confirm_pressed: true,
+        ..Default::default()
+    };
+
+    for expected_next in [
+        StageId::AndyAsteroids,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::SnotAProblem,
+    ] {
+        state.score = 1000;
+        state.screen = GameScreen::LevelClear;
+        state.menu_cursor = 0;
+        state.step(0.016, &confirm);
+        assert_eq!(state.current_stage, expected_next);
+    }
+    assert_eq!(state.screen, GameScreen::SnotAProblem);
+    assert_eq!(state.campaign_score, 4000);
+
+    // Win final Major Mucus round in campaign mode -> CampaignClear!
+    state.snot_duel.round = 3;
+    state.snot_duel.mucus_cord_hp = 20;
+    state.snot_duel.mucus_invuln_timer = 0.0;
+    state.snot_duel.mucus_x = state.snot_duel.right_wall_x - 16.0;
+    state.snot_duel.mucus_vx = 180.0;
+    state.step(0.02, &InputState::default());
+
+    assert_eq!(state.screen, GameScreen::CampaignClear);
+    assert!(state.save_data.completed_stages[4]);
+    assert!(state.campaign_score > 4000);
+    assert!(!state.save_data.high_scores.is_empty());
 }

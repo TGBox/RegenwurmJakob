@@ -13,3 +13,4 @@ assets/fonts/*.ttf
 assets/fonts/*.otf
 save_data.cfg
 save_data.cfg.tmp
+web/*.wasm

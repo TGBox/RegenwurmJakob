@@ -24,16 +24,20 @@ pub enum SoundKey {
     GroovyFanfare,
     RocketBoost,
     Fireball,
+    SubBump,
+    BungeeSnap,
     MenuMove,
     MenuSelect,
     BgmNewJunkCity,
     BgmAndyAsteroids,
     BgmWhatTheHeck,
+    BgmDownTheTubes,
+    BgmSnotAProblem,
     BgmBoss,
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 24] = [
+    pub const ALL: [SoundKey; 28] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -52,11 +56,15 @@ impl SoundKey {
         SoundKey::GroovyFanfare,
         SoundKey::RocketBoost,
         SoundKey::Fireball,
+        SoundKey::SubBump,
+        SoundKey::BungeeSnap,
         SoundKey::MenuMove,
         SoundKey::MenuSelect,
         SoundKey::BgmNewJunkCity,
         SoundKey::BgmAndyAsteroids,
         SoundKey::BgmWhatTheHeck,
+        SoundKey::BgmDownTheTubes,
+        SoundKey::BgmSnotAProblem,
         SoundKey::BgmBoss,
     ];
 
@@ -80,11 +88,15 @@ impl SoundKey {
             SoundKey::GroovyFanfare => "sfx_groovy",
             SoundKey::RocketBoost => "sfx_rocket_boost",
             SoundKey::Fireball => "sfx_fireball",
+            SoundKey::SubBump => "sfx_sub_bump",
+            SoundKey::BungeeSnap => "sfx_bungee_snap",
             SoundKey::MenuMove => "sfx_menu_move",
             SoundKey::MenuSelect => "sfx_menu_select",
             SoundKey::BgmNewJunkCity => "bgm_new_junk_city",
             SoundKey::BgmAndyAsteroids => "bgm_andy_asteroids",
             SoundKey::BgmWhatTheHeck => "bgm_what_the_heck",
+            SoundKey::BgmDownTheTubes => "bgm_down_the_tubes",
+            SoundKey::BgmSnotAProblem => "bgm_snot_a_problem",
             SoundKey::BgmBoss => "bgm_boss",
         }
     }
@@ -139,11 +151,15 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         }
         SoundKey::RocketBoost => gen_sweep(0.32, 180.0, 960.0, Wave::Saw, 0.32),
         SoundKey::Fireball => gen_sweep(0.18, 420.0, 140.0, Wave::Saw, 0.28),
+        SoundKey::SubBump => gen_sweep(0.16, 220.0, 95.0, Wave::Triangle, 0.36),
+        SoundKey::BungeeSnap => gen_tire_bounce(),
         SoundKey::MenuMove => gen_sweep(0.05, 520.0, 660.0, Wave::Square, 0.18),
         SoundKey::MenuSelect => gen_arpeggio(&[523.25, 783.99], 0.06, 0.22),
         SoundKey::BgmNewJunkCity => gen_bgm_junkyard(),
         SoundKey::BgmAndyAsteroids => gen_bgm_asteroids(),
         SoundKey::BgmWhatTheHeck => gen_bgm_hell(),
+        SoundKey::BgmDownTheTubes => gen_bgm_underwater(),
+        SoundKey::BgmSnotAProblem => gen_bgm_snot(),
         SoundKey::BgmBoss => gen_bgm_boss(),
     };
     encode_wav_pcm16(SAMPLE_RATE, &samples)
@@ -453,6 +469,50 @@ fn gen_bgm_hell() -> Vec<i16> {
         Wave::Saw,
         Wave::Square,
         0.13,
+        0.09,
+    )
+}
+
+fn gen_bgm_underwater() -> Vec<i16> {
+    let step_dur = 0.24;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        43, -1, 47, 50, 48, -1, 47, 43, 45, -1, 48, 52, 50, -1, 48, 45, 43, -1, 47, 50, 52, -1, 50,
+        48, 47, -1, 45, 43, 45, 47, 50, -1,
+    ];
+    let lead_notes: [i32; 32] = [
+        67, 71, 74, -1, 72, 71, 67, -1, 69, 72, 76, -1, 74, 72, 69, -1, 67, 71, 74, 79, 76, 74, 72,
+        -1, 71, 69, 67, -1, 69, 71, 74, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Sine,
+        Wave::Triangle,
+        0.16,
+        0.09,
+    )
+}
+
+fn gen_bgm_snot() -> Vec<i16> {
+    let step_dur = 0.18;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        41, 41, 45, 48, 41, 45, 46, 48, 43, 43, 47, 50, 43, 47, 48, 50, 41, 41, 45, 48, 50, 48, 46,
+        45, 43, 45, 46, 48, 50, 48, 45, 43,
+    ];
+    let lead_notes: [i32; 32] = [
+        65, 69, 72, -1, 74, 72, 69, 65, 67, 71, 74, -1, 76, 74, 71, 67, 65, 69, 72, 77, 76, 74, 72,
+        69, 71, 69, 67, 69, 71, 74, 72, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Triangle,
+        Wave::Square,
+        0.15,
         0.09,
     )
 }

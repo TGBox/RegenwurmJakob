@@ -7,10 +7,10 @@ Für einen privaten, möglichst originalgetreuen Look & Sound kannst du eigene l
 
 ## 1. Sprites (`assets/sprites/`)
 
-1. Lege deine PNG-Spritesheets in `assets/sprites/` ab (z. B. `jim_sheet.png`, `enemies_sheet.png`, `chuck_sheet.png`, `hell_sheet.png`, `asteroids_sheet.png`, `props_sheet.png`).
+1. Lege deine PNG-Spritesheets in `assets/sprites/` ab (z. B. `jim_sheet.png`, `enemies_sheet.png`, `chuck_sheet.png`, `hell_sheet.png`, `asteroids_sheet.png`, `tubes_sheet.png`, `mecha_cat.png`, `snot_sheet.png`, `props_sheet.png` — insgesamt **48** Sprite-Keys unterstützt).
 2. Öffne [`assets/sprites/atlas.cfg`](sprites/atlas.cfg), entferne das `#` vor den gewünschten Einträgen und passe Dateiname, Pixel-Rechteck (`x, y, w, h`) oder das komfortable Raster-Format `grid(datei.png, spalte, zeile, zell_b, zell_h[, pad_x, pad_y][, #RRGGBB])` an.
 3. Im Spiel kannst du jederzeit **`F8`** drücken, um im **Debug- & Atlas-Inspektor** direkt zu sehen, wie viele externe Sprites & Audios geladen wurden.
-4. Alle nicht konfigurierten Keys nutzen automatisch den eingebauten 16-Bit-Fallback.
+4. Alle nicht konfigurierten Keys nutzen automatisch den eingebauten 16-Bit-Fallback (auch im WASM-Browser-Build ohne Dateisystem-Zugriff).
 
 ---
 
@@ -37,14 +37,18 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `sfx_groovy.wav` / `.ogg` — „GROOVY!“ Level-Sieg-Fanfare
 - `sfx_rocket_boost.wav` / `.ogg` — Raketen-Turbo in *Andy Asteroids!*
 - `sfx_fireball.wav` / `.ogg` — Feuerball-Wurf (*What the Heck?*)
+- `sfx_sub_bump.wav` / `.ogg` — Bathysphere-U-Boot-Kollision (*Down the Tubes*)
+- `sfx_bungee_snap.wav` / `.ogg` — Bungee-Seil-Aufprall (*Snot a Problem*)
 - `sfx_menu_move.wav` / `.ogg` — Menü-Navigation
 - `sfx_menu_select.wav` / `.ogg` — Menü-Auswahl
 
-### Hintergrundmusik (BGM)
+### Hintergrundmusik (BGM) — 28 Audio-Keys insgesamt
 - `bgm_new_junk_city.ogg` / `.wav` — Level-1-Musik (*New Junk City*)
 - `bgm_andy_asteroids.ogg` / `.wav` — Tunnelrennen-Musik (*Andy Asteroids!*)
 - `bgm_what_the_heck.ogg` / `.wav` — Level-2-Musik (*What the Heck?*)
-- `bgm_boss.ogg` / `.wav` — Bosskampf-Musik (*Chuck* / *Evil the Cat*)
+- `bgm_down_the_tubes.ogg` / `.wav` — Level-3-Musik (*Down the Tubes*)
+- `bgm_snot_a_problem.ogg` / `.wav` — Level-4-Musik (*Snot a Problem*)
+- `bgm_boss.ogg` / `.wav` — Bosskampf-Musik (*Chuck* / *Evil the Cat* / *Mecha-Katze*)
 
 ---
 

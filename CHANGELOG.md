@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.4.0
+
+- 2026-12-01 (5902540): feat(game): add Down the Tubes, Snot a Problem, and WASM browser build
+
 ## SemVer v0.3.1
 
-- 2026-12-01 (48567c8): feat(game): expand RegenwurmJakob with Andy Asteroids, What the Heck, gamepad and highscores
+- 2026-12-01 (bc8ae20): feat(game): expand RegenwurmJakob with Andy Asteroids, What the Heck, gamepad and highscores
 
 ## SemVer v0.2.0
 

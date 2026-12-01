@@ -8,6 +8,7 @@ use super::player::Facing;
 pub enum BossKind {
     Chuck,
     EvilTheCat,
+    MechaFeline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +122,37 @@ impl ChuckBoss {
         }
     }
 
+    pub fn new_mecha_feline(
+        spawn_x: f32,
+        floor_y: f32,
+        arena_min_x: f32,
+        arena_max_x: f32,
+    ) -> Self {
+        let size = Vec2::new(78.0, 86.0);
+        Self {
+            kind: BossKind::MechaFeline,
+            pos: Vec2::new(spawn_x, floor_y - size.y),
+            vel: Vec2::zero(),
+            size,
+            hp: 120,
+            max_hp: 120,
+            active: false,
+            phase: BossPhase::Phase1,
+            action: BossAction::Intro,
+            action_timer: 0.85,
+            sub_timer: 0.0,
+            shots_remaining: 0,
+            facing: Facing::Left,
+            flash_timer: 0.0,
+            defeat_timer: 0.0,
+            explosion_accum: 0.0,
+            arena_min_x,
+            arena_max_x,
+            floor_y,
+            on_ground: true,
+        }
+    }
+
     pub fn bounds(&self) -> Rect {
         Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y)
     }
@@ -206,6 +238,7 @@ impl ChuckBoss {
         let base_mult = match self.kind {
             BossKind::Chuck => 1.0,
             BossKind::EvilTheCat => 1.18,
+            BossKind::MechaFeline => 1.24,
         };
         let speed_mult = base_mult
             * match self.phase {
@@ -284,6 +317,27 @@ impl ChuckBoss {
                             });
                             signal = BossStepSignal::Fireball;
                         }
+                        BossKind::MechaFeline => {
+                            let to_player = (player_center - self.center()).normalized_or_zero();
+                            let spread_y = (self.shots_remaining as f32 - 1.0) * 65.0;
+                            projectiles.push(Projectile {
+                                pos: Vec2::new(
+                                    self.center().x + dir_sign * 28.0,
+                                    self.pos.y + 32.0,
+                                ),
+                                vel: Vec2::new(
+                                    to_player.x * 330.0 + dir_sign * 30.0,
+                                    to_player.y * 240.0 + spread_y,
+                                ),
+                                radius: 9.5,
+                                kind: ProjectileKind::Torpedo,
+                                damage: 18,
+                                from_player: false,
+                                lifetime: 3.4,
+                                gravity_scale: 0.0,
+                                alive: true,
+                            });
+                        }
                     }
                 }
                 if self.action_timer <= 0.0 {
@@ -299,6 +353,7 @@ impl ChuckBoss {
                     let kind = match self.kind {
                         BossKind::Chuck => ProjectileKind::CrowScrap,
                         BossKind::EvilTheCat => ProjectileKind::Fireball,
+                        BossKind::MechaFeline => ProjectileKind::Torpedo,
                     };
                     if kind == ProjectileKind::Fireball {
                         signal = BossStepSignal::Fireball;
@@ -437,7 +492,7 @@ impl ChuckBoss {
                     self.action_timer = 1.0;
                 }
             }
-            (BossKind::EvilTheCat, BossPhase::Phase1) => {
+            (BossKind::EvilTheCat | BossKind::MechaFeline, BossPhase::Phase1) => {
                 if self.hp % 2 == 0 {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 2;
@@ -449,7 +504,7 @@ impl ChuckBoss {
                     self.action_timer = 0.75;
                 }
             }
-            (BossKind::EvilTheCat, BossPhase::Phase2) => {
+            (BossKind::EvilTheCat | BossKind::MechaFeline, BossPhase::Phase2) => {
                 if self.hp % 2 == 0 {
                     self.action = BossAction::FlameDash;
                     self.sub_timer = 0.12;
@@ -461,7 +516,7 @@ impl ChuckBoss {
                     self.action_timer = 1.2;
                 }
             }
-            (BossKind::EvilTheCat, BossPhase::Phase3) => {
+            (BossKind::EvilTheCat | BossKind::MechaFeline, BossPhase::Phase3) => {
                 let pick = self.hp % 3;
                 if pick == 0 {
                     self.action = BossAction::JumpSlam;

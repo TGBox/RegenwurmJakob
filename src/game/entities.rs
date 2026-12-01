@@ -12,6 +12,7 @@ pub enum ProjectileKind {
     CrowScrap,
     Shockwave,
     Fireball,
+    Torpedo,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +41,7 @@ pub enum EnemyKind {
     RollingTire,
     Snowman,
     DemonImp,
+    TubeFish,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +79,7 @@ impl Enemy {
             EnemyKind::RollingTire => (Vec2::new(30.0, 30.0), 4, 200),
             EnemyKind::Snowman => (Vec2::new(34.0, 42.0), 6, 300),
             EnemyKind::DemonImp => (Vec2::new(34.0, 28.0), 4, 200),
+            EnemyKind::TubeFish => (Vec2::new(34.0, 26.0), 4, 180),
         };
         Self {
             id,
@@ -88,6 +91,7 @@ impl Enemy {
                     EnemyKind::GuardDog => 65.0,
                     EnemyKind::RollingTire => -145.0,
                     EnemyKind::Snowman => 35.0,
+                    EnemyKind::TubeFish => 90.0,
                 },
                 0.0,
             ),
@@ -421,5 +425,37 @@ impl Checkpoint {
 
     pub fn bounds(&self) -> Rect {
         Rect::new(self.pos.x, self.pos.y, 32.0, 48.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AirStation {
+    pub rect: Rect,
+    pub pulse: f32,
+}
+
+impl AirStation {
+    pub fn new(x: f32, y: f32) -> Self {
+        Self {
+            rect: Rect::new(x, y, 42.0, 56.0),
+            pulse: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubmarineDock {
+    pub rect: Rect,
+    pub enter: bool,
+    pub used: bool,
+}
+
+impl SubmarineDock {
+    pub fn new(x: f32, floor_y: f32, enter: bool) -> Self {
+        Self {
+            rect: Rect::new(x, floor_y - 68.0, 56.0, 68.0),
+            enter,
+            used: false,
+        }
     }
 }

@@ -47,10 +47,16 @@ pub fn draw_frame(state: &GameState, assets: &AssetManager) {
     let (view_w, viewport) = compute_viewport(sw, sh, state.display.retro_4_3);
 
     let in_asteroids = state.screen == GameScreen::AndyAsteroids
-        || (state.screen == GameScreen::Paused && state.paused_from_asteroids);
+        || (state.screen == GameScreen::Paused
+            && state.paused_from_screen == GameScreen::AndyAsteroids);
+    let in_snot = state.screen == GameScreen::SnotAProblem
+        || (state.screen == GameScreen::Paused
+            && state.paused_from_screen == GameScreen::SnotAProblem);
 
     if in_asteroids {
         draw_andy_asteroids(state, assets, view_w, viewport);
+    } else if in_snot {
+        draw_snot_a_problem(state, assets, view_w, viewport);
     } else {
         let origin = state.camera.render_origin();
         let world_cam = Camera2D {
@@ -217,6 +223,153 @@ fn draw_andy_asteroids(
     );
 }
 
+fn draw_snot_a_problem(
+    state: &GameState,
+    assets: &AssetManager,
+    view_w: f32,
+    viewport: (i32, i32, i32, i32),
+) {
+    let cam = Camera2D {
+        zoom: vec2(2.0 / view_w, 2.0 / VIRTUAL_HEIGHT),
+        target: vec2(view_w * 0.5, VIRTUAL_HEIGHT * 0.5),
+        viewport: Some(viewport),
+        ..Default::default()
+    };
+    set_camera(&cam);
+
+    let duel = &state.snot_duel;
+    let x_scale = view_w / VIRTUAL_WIDTH;
+    let left_x = duel.left_wall_x * x_scale;
+    let right_x = duel.right_wall_x * x_scale;
+
+    // Slime chasm gradient background.
+    draw_rectangle(
+        0.0,
+        0.0,
+        view_w,
+        VIRTUAL_HEIGHT,
+        Color::from_rgba(24, 42, 26, 255),
+    );
+    draw_rectangle(
+        left_x,
+        0.0,
+        right_x - left_x,
+        VIRTUAL_HEIGHT,
+        Color::from_rgba(32, 62, 42, 255),
+    );
+
+    // Jagged spike walls left & right.
+    draw_rectangle(
+        0.0,
+        0.0,
+        left_x,
+        VIRTUAL_HEIGHT,
+        Color::from_rgba(68, 42, 58, 255),
+    );
+    draw_rectangle(
+        right_x,
+        0.0,
+        view_w - right_x,
+        VIRTUAL_HEIGHT,
+        Color::from_rgba(68, 42, 58, 255),
+    );
+    let mut sy = 20.0;
+    while sy < VIRTUAL_HEIGHT - 20.0 {
+        draw_triangle(
+            vec2(left_x, sy),
+            vec2(left_x, sy + 18.0),
+            vec2(left_x + 14.0, sy + 9.0),
+            Color::from_rgba(195, 210, 120, 255),
+        );
+        draw_triangle(
+            vec2(right_x, sy),
+            vec2(right_x, sy + 18.0),
+            vec2(right_x - 14.0, sy + 9.0),
+            Color::from_rgba(195, 210, 120, 255),
+        );
+        sy += 24.0;
+    }
+
+    // Elastic bungee cords from ceiling anchors.
+    let jx = duel.jim_x * x_scale;
+    let mx = duel.mucus_x * x_scale;
+    draw_line(
+        jx,
+        0.0,
+        jx,
+        duel.jim_y - 16.0,
+        3.5,
+        Color::from_rgba(130, 245, 110, 255),
+    );
+    draw_line(
+        mx,
+        0.0,
+        mx,
+        duel.mucus_y - 18.0,
+        3.5,
+        Color::from_rgba(170, 255, 85, 255),
+    );
+
+    // Major Mucus & Jim.
+    let mucus_tint = if duel.mucus_invuln_timer > 0.0 {
+        Color::from_rgba(255, 150, 150, 255)
+    } else {
+        WHITE
+    };
+    assets.draw_sprite(
+        SpriteKey::MajorMucus,
+        mx - 23.0,
+        duel.mucus_y - 26.0,
+        46.0,
+        52.0,
+        jx < mx,
+        mucus_tint,
+    );
+
+    let jim_tint = if duel.jim_invuln_timer > 0.0 {
+        Color::from_rgba(255, 150, 150, 255)
+    } else {
+        WHITE
+    };
+    assets.draw_sprite(
+        SpriteKey::JimFall,
+        jx - 18.0,
+        duel.jim_y - 24.0,
+        36.0,
+        48.0,
+        mx < jx,
+        jim_tint,
+    );
+
+    if duel.jim_whip_timer > 0.0 {
+        let dir = if mx >= jx { 1.0 } else { -1.0 };
+        draw_line(
+            jx,
+            duel.jim_y,
+            jx + dir * 72.0,
+            duel.jim_y - 6.0,
+            4.0,
+            Color::from_rgba(255, 165, 210, 255),
+        );
+    }
+
+    // Giant Slime Monster snapping at the bottom!
+    let bite_offset = if duel.monster_bite_timer > 0.0 {
+        -10.0
+    } else {
+        (state.sim_time * 3.0).sin() * 3.0
+    };
+    assets.draw_sprite(
+        SpriteKey::SlimeMonster,
+        view_w * 0.5 - 64.0,
+        duel.monster_y - 24.0 + bite_offset,
+        128.0,
+        54.0,
+        false,
+        WHITE,
+    );
+}
+
 fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, time: f32) {
     let band_colors = match theme {
         StageTheme::Junkyard => [
@@ -232,6 +385,13 @@ fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, ti
             Color::from_rgba(98, 22, 24, 255),
             Color::from_rgba(154, 42, 24, 255),
             Color::from_rgba(208, 76, 30, 255),
+        ],
+        StageTheme::Underwater => [
+            Color::from_rgba(8, 24, 48, 255),
+            Color::from_rgba(12, 42, 74, 255),
+            Color::from_rgba(18, 66, 102, 255),
+            Color::from_rgba(24, 92, 128, 255),
+            Color::from_rgba(32, 118, 148, 255),
         ],
     };
     let band_h = VIRTUAL_HEIGHT / band_colors.len() as f32;
@@ -282,6 +442,25 @@ fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, ti
                     Color::from_rgba(245, 110, 35, 140),
                 );
             }
+            StageTheme::Underwater => {
+                // Distant underwater glass tube arches & rising bubbles.
+                draw_rectangle(
+                    bx + 20.0,
+                    origin.y,
+                    18.0,
+                    VIRTUAL_HEIGHT,
+                    Color::from_rgba(26, 86, 122, 120),
+                );
+                let bub_y =
+                    origin.y + VIRTUAL_HEIGHT - ((time * 32.0 + k as f32 * 47.0) % VIRTUAL_HEIGHT);
+                draw_circle_lines(
+                    bx + 90.0,
+                    bub_y,
+                    7.0,
+                    1.5,
+                    Color::from_rgba(155, 240, 255, 140),
+                );
+            }
         }
     }
 
@@ -295,6 +474,7 @@ fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, ti
         let col = match theme {
             StageTheme::Junkyard => Color::from_rgba(62, 42, 46, 225),
             StageTheme::Hell => Color::from_rgba(72, 24, 26, 230),
+            StageTheme::Underwater => Color::from_rgba(18, 62, 92, 200),
         };
         draw_rectangle(bx, by, 190.0, 90.0, col);
         draw_rectangle(bx + 18.0, by - 28.0, 74.0, 30.0, col);
@@ -415,6 +595,20 @@ fn draw_hazards(state: &GameState, cam_x: f32, view_w: f32) {
                     x += 36.0;
                 }
             }
+            HazardKind::UnderwaterMine => {
+                let mut x = r.x + 22.0;
+                while x < r.right() - 12.0 {
+                    let bob = (state.sim_time * 3.0 + x * 0.05).sin() * 4.0;
+                    draw_circle(x, r.y + 12.0 + bob, 9.0, Color::from_rgba(52, 58, 72, 255));
+                    draw_circle(
+                        x - 3.0,
+                        r.y + 9.0 + bob,
+                        2.5,
+                        Color::from_rgba(255, 85, 85, 255),
+                    );
+                    x += 48.0;
+                }
+            }
         }
     }
 }
@@ -533,6 +727,40 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
             SpriteKey::CheckpointOff
         };
         assets.draw_sprite(key, cp.pos.x, cp.pos.y, 32.0, 48.0, false, WHITE);
+    }
+
+    for dock in &state.level.submarine_docks {
+        let col = if dock.enter {
+            Color::from_rgba(235, 195, 55, 220)
+        } else {
+            Color::from_rgba(95, 240, 155, 220)
+        };
+        draw_rectangle_lines(dock.rect.x, dock.rect.y, dock.rect.w, dock.rect.h, 2.5, col);
+        assets.draw_sprite(
+            SpriteKey::Submarine,
+            dock.rect.x + 6.0,
+            dock.rect.y + 12.0,
+            44.0,
+            40.0,
+            false,
+            if dock.used {
+                Color::from_rgba(120, 120, 120, 150)
+            } else {
+                WHITE
+            },
+        );
+    }
+
+    for st in &state.level.air_stations {
+        assets.draw_sprite(
+            SpriteKey::AirStation,
+            st.rect.x,
+            st.rect.y,
+            st.rect.w,
+            st.rect.h,
+            false,
+            WHITE,
+        );
     }
 
     // Cow & Fridge (or Hell-Bell in Level 2) Catapult!
@@ -669,6 +897,13 @@ fn draw_enemies(state: &GameState, assets: &AssetManager) {
                     SpriteKey::DemonImp2
                 }
             }
+            EnemyKind::TubeFish => {
+                if frame_even {
+                    SpriteKey::TubeFish1
+                } else {
+                    SpriteKey::TubeFish2
+                }
+            }
         };
         assets.draw_sprite(
             key,
@@ -696,6 +931,12 @@ fn draw_boss_and_finale(state: &GameState, assets: &AssetManager) {
                 BossAction::JumpSlam => SpriteKey::EvilCatLeap,
                 _ => SpriteKey::EvilCatIdle,
             },
+            BossKind::MechaFeline => match boss.action {
+                BossAction::SpitFish | BossAction::FlameDash | BossAction::JumpSlam => {
+                    SpriteKey::MechaCatAttack
+                }
+                _ => SpriteKey::MechaCatIdle,
+            },
         };
         let tint = if boss.flash_timer > 0.0 {
             Color::from_rgba(255, 130, 130, 255)
@@ -711,6 +952,19 @@ fn draw_boss_and_finale(state: &GameState, assets: &AssetManager) {
             boss.facing == Facing::Left,
             tint,
         );
+        if boss.kind == BossKind::MechaFeline {
+            // Bob the Killer Goldfish floating menacingly beside the Mecha-Feline arena!
+            let bob_y = (state.sim_time * 3.0).sin() * 6.0;
+            assets.draw_sprite(
+                SpriteKey::GoldfishBob,
+                boss.arena_max_x - 54.0,
+                boss.floor_y - 175.0 + bob_y,
+                34.0,
+                34.0,
+                true,
+                WHITE,
+            );
+        }
     }
 
     if state.cow_finale.active {
@@ -747,6 +1001,26 @@ fn draw_player(state: &GameState, assets: &AssetManager) {
     }
 
     let flip = p.facing == Facing::Left;
+    if p.in_submarine {
+        let dir_sign = p.facing.sign();
+        draw_triangle(
+            vec2(p.center().x + dir_sign * 18.0, p.center().y),
+            vec2(p.center().x + dir_sign * 92.0, p.center().y - 26.0),
+            vec2(p.center().x + dir_sign * 92.0, p.center().y + 26.0),
+            Color::from_rgba(255, 245, 160, 48),
+        );
+        assets.draw_sprite(
+            SpriteKey::Submarine,
+            p.center().x - 24.0,
+            p.center().y - 22.0,
+            48.0,
+            44.0,
+            flip,
+            WHITE,
+        );
+        return;
+    }
+
     let frame_even = ((p.anim_time * 10.0) as u32).is_multiple_of(2);
     let key = match p.anim_state {
         PlayerAnimState::Idle | PlayerAnimState::Dead => SpriteKey::JimIdle,
@@ -895,6 +1169,21 @@ fn draw_projectiles(state: &GameState) {
                     proj.pos.y,
                     proj.radius,
                     Color::from_rgba(255, 220, 80, 255),
+                );
+            }
+            ProjectileKind::Torpedo => {
+                draw_rectangle(
+                    proj.pos.x - 10.0,
+                    proj.pos.y - 4.0,
+                    20.0,
+                    8.0,
+                    Color::from_rgba(245, 95, 75, 255),
+                );
+                draw_circle(
+                    proj.pos.x,
+                    proj.pos.y,
+                    4.0,
+                    Color::from_rgba(255, 235, 130, 255),
                 );
             }
         }

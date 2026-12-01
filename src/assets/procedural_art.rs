@@ -543,6 +543,96 @@ pub fn generate_procedural_sprite(key: SpriteKey) -> Texture2D {
             c.add_outline(OUTLINE);
             c
         }
+        SpriteKey::Submarine => {
+            let mut c = PixelCanvas::new(48, 44);
+            // Yellow Bathysphere dome + Jim visible inside glass canopy.
+            c.fill_circle(24, 24, 17, [238, 192, 42, 255]);
+            c.fill_circle(24, 24, 11, [110, 215, 245, 255]);
+            c.fill_rect(20, 17, 8, 10, WORM_PINK);
+            c.fill_rect(23, 19, 3, 3, EYE_WHITE);
+            c.fill_rect(4, 18, 6, 12, [145, 152, 166, 255]);
+            c.fill_rect(38, 22, 7, 5, [255, 245, 140, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::TubeFish1 | SpriteKey::TubeFish2 => {
+            let mut c = PixelCanvas::new(34, 26);
+            let fin_y = if key == SpriteKey::TubeFish1 { 4 } else { 8 };
+            c.fill_circle(18, 13, 8, [58, 188, 218, 255]);
+            c.fill_rect(5, fin_y, 7, 10, [255, 140, 55, 255]);
+            c.fill_rect(20, 9, 4, 4, EYE_WHITE);
+            c.set_px(22, 10, SUIT_RED);
+            c.fill_rect(24, 14, 4, 2, EYE_WHITE);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::MechaCatIdle | SpriteKey::MechaCatAttack => {
+            let mut c = PixelCanvas::new(78, 86);
+            let steel = [132, 144, 166, 255];
+            let dark = [72, 82, 104, 255];
+            // Steel feline robot body + glowing red visor eyes.
+            c.fill_rect(18, 6, 9, 12, steel);
+            c.fill_rect(51, 6, 9, 12, steel);
+            c.fill_rect(16, 16, 46, 26, steel);
+            c.fill_rect(22, 24, 34, 7, [255, 65, 55, 255]);
+            c.fill_rect(14, 42, 50, 30, dark);
+            c.fill_rect(24, 46, 30, 18, [96, 195, 220, 255]);
+            if key == SpriteKey::MechaCatAttack {
+                c.fill_rect(4, 38, 14, 14, [255, 155, 45, 255]);
+                c.fill_rect(60, 38, 14, 14, [255, 155, 45, 255]);
+            }
+            c.fill_rect(18, 72, 16, 11, steel);
+            c.fill_rect(44, 72, 16, 11, steel);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::GoldfishBob => {
+            let mut c = PixelCanvas::new(34, 34);
+            c.fill_circle(17, 17, 13, [145, 232, 252, 255]);
+            c.fill_circle(17, 18, 7, [255, 135, 32, 255]);
+            c.fill_rect(19, 15, 3, 3, EYE_WHITE);
+            c.set_px(21, 16, EYE_PUPIL);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::AirStation => {
+            let mut c = PixelCanvas::new(42, 56);
+            c.fill_rect(6, 4, 30, 48, [160, 178, 196, 255]);
+            c.fill_rect(10, 10, 22, 32, [95, 235, 255, 255]);
+            c.fill_circle(18, 22, 3, EYE_WHITE);
+            c.fill_circle(24, 30, 2, EYE_WHITE);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::MajorMucus => {
+            let mut c = PixelCanvas::new(46, 52);
+            let slime = [108, 224, 72, 255];
+            let dark_slime = [64, 162, 46, 255];
+            c.fill_circle(23, 28, 15, slime);
+            c.fill_circle(23, 15, 11, slime);
+            c.fill_rect(12, 34, 22, 10, dark_slime);
+            c.fill_rect(16, 11, 5, 5, EYE_WHITE);
+            c.fill_rect(25, 11, 5, 5, EYE_WHITE);
+            c.set_px(18, 13, SUIT_RED);
+            c.set_px(27, 13, SUIT_RED);
+            c.fill_rect(17, 20, 12, 4, [38, 56, 26, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::SlimeMonster => {
+            let mut c = PixelCanvas::new(96, 44);
+            let green = [78, 186, 58, 255];
+            c.fill_rect(4, 14, 88, 28, green);
+            c.fill_rect(16, 4, 16, 12, green);
+            c.fill_rect(64, 4, 16, 12, green);
+            c.fill_rect(20, 7, 6, 5, [255, 235, 70, 255]);
+            c.fill_rect(68, 7, 6, 5, [255, 235, 70, 255]);
+            for tx in (18..78).step_by(10) {
+                c.fill_rect(tx, 16, 5, 8, EYE_WHITE);
+            }
+            c.add_outline(OUTLINE);
+            c
+        }
     };
     c.to_texture_nearest()
 }
