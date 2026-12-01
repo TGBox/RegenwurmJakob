@@ -1,13 +1,20 @@
-//! Macroquad entry point: window configuration, input polling, game loop, audio sync, and rendering.
+//! Macroquad entry point: window configuration, keyboard + gamepad polling,
+//! game loop, persistent save I/O, audio sync, and rendering.
 
 mod assets;
 mod game;
+mod gamepad;
 mod render;
+mod save_io;
+
+use std::path::Path;
 
 use assets::AssetManager;
 use game::constants::{WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
 use game::{GameScreen, GameState, InputState};
+use gamepad::GamepadManager;
 use macroquad::prelude::*;
+use save_io::{load_save_data, write_save_data_atomic, DEFAULT_SAVE_PATH};
 
 fn window_conf() -> Conf {
     Conf {
@@ -20,7 +27,7 @@ fn window_conf() -> Conf {
     }
 }
 
-fn gather_input() -> InputState {
+fn gather_keyboard_input() -> InputState {
     let jump_held = is_key_down(KeyCode::Space)
         || is_key_down(KeyCode::Z)
         || is_key_down(KeyCode::Y)
@@ -68,7 +75,11 @@ fn gather_input() -> InputState {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut assets = AssetManager::load().await;
+    let mut pad = GamepadManager::new();
+    let save_path = Path::new(DEFAULT_SAVE_PATH);
+
     let mut state = GameState::new();
+    state.save_data = load_save_data(save_path);
 
     loop {
         if is_key_pressed(KeyCode::F11) {
@@ -80,12 +91,24 @@ async fn main() {
         if is_key_pressed(KeyCode::F9) {
             state.display.toggle_crt_scanlines();
         }
+        if is_key_pressed(KeyCode::F8) {
+            state.display.toggle_debug_overlay();
+        }
         if is_key_pressed(KeyCode::M) {
             state.display.toggle_muted();
         }
 
-        let input = gather_input();
+        let mut input = gather_keyboard_input();
+        let pad_input = pad.poll();
+        input.merge(&pad_input);
+        state.gamepad_name = pad.connected_name();
+
         state.step(get_frame_time(), &input);
+
+        if state.save_dirty {
+            state.save_dirty = false;
+            let _ = write_save_data_atomic(save_path, &state.save_data);
+        }
 
         if state.request_fullscreen_toggle {
             state.request_fullscreen_toggle = false;
@@ -97,7 +120,12 @@ async fn main() {
 
         let events = state.drain_events();
         assets.handle_events(&events, state.display.muted);
-        assets.sync_bgm(state.screen, state.boss.active, state.display.muted);
+        assets.sync_bgm(
+            state.screen,
+            state.current_stage,
+            state.boss.active,
+            state.display.muted,
+        );
 
         if state.screen == GameScreen::Title && is_key_pressed(KeyCode::Q) {
             break;

@@ -1,4 +1,5 @@
-//! World renderer: parallax New Junk City layers, platforms, set-pieces, entities, boss, and FX.
+//! World renderer: parallax layers (Junkyard & Hell), pseudo-3D Andy Asteroids tunnel,
+//! set-pieces, entities, Chuck & Evil the Cat bosses, FX, and F8 debug hitboxes.
 
 pub mod hud;
 
@@ -6,13 +7,14 @@ use macroquad::prelude::*;
 
 use crate::assets::atlas::SpriteKey;
 use crate::assets::AssetManager;
-use crate::game::boss::BossPhase;
+use crate::game::andy_asteroids::TunnelObstacleKind;
+use crate::game::boss::{BossAction, BossKind, BossPhase};
 use crate::game::constants::{RETRO_4_3_WIDTH, VIRTUAL_HEIGHT, VIRTUAL_WIDTH};
 use crate::game::entities::{CatapultState, CompactorState, EnemyKind, PickupKind, ProjectileKind};
-use crate::game::level::{HazardKind, PlatformKind, PlatformStyle};
+use crate::game::level::{HazardKind, PlatformKind, PlatformStyle, StageTheme};
 use crate::game::math::Vec2 as GameVec2;
 use crate::game::player::{Facing, PlayerAnimState};
-use crate::game::GameState;
+use crate::game::{GameScreen, GameState};
 
 /// Computes the largest centered viewport rect preserving either 4:3 or 16:9 aspect ratio.
 fn compute_viewport(screen_w: f32, screen_h: f32, retro_4_3: bool) -> (f32, (i32, i32, i32, i32)) {
@@ -44,40 +46,194 @@ pub fn draw_frame(state: &GameState, assets: &AssetManager) {
     let sh = screen_height();
     let (view_w, viewport) = compute_viewport(sw, sh, state.display.retro_4_3);
 
-    let origin = state.camera.render_origin();
-    let world_cam = Camera2D {
-        zoom: vec2(2.0 / view_w, 2.0 / VIRTUAL_HEIGHT),
-        target: vec2(origin.x + view_w * 0.5, origin.y + VIRTUAL_HEIGHT * 0.5),
-        viewport: Some(viewport),
-        ..Default::default()
-    };
+    let in_asteroids = state.screen == GameScreen::AndyAsteroids
+        || (state.screen == GameScreen::Paused && state.paused_from_asteroids);
 
-    // Background & world pass.
-    set_camera(&world_cam);
-    draw_parallax_background(origin, view_w, state.sim_time);
-    draw_platforms(state, origin.x, view_w);
-    draw_hazards(state, origin.x, view_w);
-    draw_set_pieces(state, assets);
-    draw_pickups(state, assets);
-    draw_enemies(state, assets);
-    draw_boss_and_finale(state, assets);
-    draw_player(state, assets);
-    draw_projectiles(state);
-    draw_particles_and_texts(state, assets);
+    if in_asteroids {
+        draw_andy_asteroids(state, assets, view_w, viewport);
+    } else {
+        let origin = state.camera.render_origin();
+        let world_cam = Camera2D {
+            zoom: vec2(2.0 / view_w, 2.0 / VIRTUAL_HEIGHT),
+            target: vec2(origin.x + view_w * 0.5, origin.y + VIRTUAL_HEIGHT * 0.5),
+            viewport: Some(viewport),
+            ..Default::default()
+        };
 
-    // Screen-space HUD, flash & menu overlays inside the exact same aspect-preserving viewport.
+        set_camera(&world_cam);
+        draw_parallax_background(state.level.theme, origin, view_w, state.sim_time);
+        draw_platforms(state, origin.x, view_w);
+        draw_hazards(state, origin.x, view_w);
+        draw_set_pieces(state, assets);
+        draw_pickups(state, assets);
+        draw_enemies(state, assets);
+        draw_boss_and_finale(state, assets);
+        draw_player(state, assets);
+        draw_projectiles(state);
+        draw_particles_and_texts(state, assets);
+        if state.display.debug_overlay {
+            draw_world_hitboxes(state);
+        }
+    }
+
     hud::draw_hud_and_screens(state, assets, view_w, viewport);
 }
 
-fn draw_parallax_background(origin: GameVec2, view_w: f32, time: f32) {
-    // Layer 0: Toxic amber/purple junkyard sunset sky bands.
-    let band_colors = [
-        Color::from_rgba(32, 20, 48, 255),
-        Color::from_rgba(58, 30, 68, 255),
-        Color::from_rgba(98, 46, 72, 255),
-        Color::from_rgba(148, 72, 60, 255),
-        Color::from_rgba(182, 106, 64, 255),
-    ];
+fn draw_andy_asteroids(
+    state: &GameState,
+    assets: &AssetManager,
+    view_w: f32,
+    viewport: (i32, i32, i32, i32),
+) {
+    let cam = Camera2D {
+        zoom: vec2(2.0 / view_w, 2.0 / VIRTUAL_HEIGHT),
+        target: vec2(view_w * 0.5, VIRTUAL_HEIGHT * 0.5),
+        viewport: Some(viewport),
+        ..Default::default()
+    };
+    set_camera(&cam);
+
+    let race = &state.andy_race;
+    let cx = view_w * 0.5;
+    let cy = VIRTUAL_HEIGHT * 0.52;
+    let max_rx = view_w * 0.44;
+    let max_ry = VIRTUAL_HEIGHT * 0.44;
+
+    draw_rectangle(
+        0.0,
+        0.0,
+        view_w,
+        VIRTUAL_HEIGHT,
+        Color::from_rgba(12, 8, 28, 255),
+    );
+
+    // Perspective wormhole rings scrolling toward the camera.
+    let ring_count = 14;
+    let scroll_fract = race.tunnel_scroll.fract();
+    for i in 0..ring_count {
+        let z = ((i as f32 + (1.0 - scroll_fract)) / ring_count as f32).clamp(0.05, 1.0);
+        let scale = 1.0 / (0.18 + z * 2.4);
+        let rx = (max_rx * scale * 0.45).min(max_rx * 1.35);
+        let ry = (max_ry * scale * 0.45).min(max_ry * 1.35);
+        let pulse = ((state.sim_time * 4.0 + i as f32 * 0.7).sin() * 0.5 + 0.5) * 90.0;
+        let col = if race.boost_timer > 0.0 {
+            Color::from_rgba(80 + pulse as u8, 225, 255, 180)
+        } else {
+            Color::from_rgba(130 + pulse as u8, 65, 210, 170)
+        };
+        draw_ellipse_lines(cx, cy, rx, ry, 0.0, 2.0, col);
+    }
+
+    // Tunnel depth spokes.
+    for angle_i in 0..8 {
+        let ang = (angle_i as f32) * std::f32::consts::FRAC_PI_4 + state.sim_time * 0.2;
+        draw_line(
+            cx + ang.cos() * 24.0,
+            cy + ang.sin() * 18.0,
+            cx + ang.cos() * max_rx * 1.2,
+            cy + ang.sin() * max_ry * 1.2,
+            1.2,
+            Color::from_rgba(90, 55, 150, 90),
+        );
+    }
+
+    // Psy-Crow rival scooter scaled by relative distance.
+    let rel = (race.psycrow_distance - race.jim_distance).clamp(-220.0, 320.0);
+    if rel > -120.0 {
+        let crow_scale = (1.0 - ((rel + 120.0) / 480.0)).clamp(0.28, 1.15);
+        let crow_x = cx + (state.sim_time * 1.9).sin() * 65.0 * crow_scale;
+        let crow_y = cy - 35.0 * crow_scale + (state.sim_time * 3.1).cos() * 18.0;
+        let size = 48.0 * crow_scale;
+        assets.draw_sprite(
+            SpriteKey::PsyCrowShip,
+            crow_x - size * 0.5,
+            crow_y - size * 0.5,
+            size,
+            size,
+            false,
+            WHITE,
+        );
+    }
+
+    // Depth-sorted tunnel objects (far to near).
+    let mut sorted = race.objects.clone();
+    sorted.sort_by(|a, b| b.z.total_cmp(&a.z));
+    for obj in &sorted {
+        let persp = (1.15 - obj.z).clamp(0.18, 1.15);
+        let sx = cx + obj.lane_x * max_rx * persp;
+        let sy = cy + obj.lane_y * max_ry * persp;
+        let size = 56.0 * persp;
+        let key = match obj.kind {
+            TunnelObstacleKind::Asteroid => SpriteKey::Asteroid,
+            TunnelObstacleKind::BoostSphere | TunnelObstacleKind::ShieldOrb => SpriteKey::BoostRing,
+        };
+        let tint = match obj.kind {
+            TunnelObstacleKind::ShieldOrb => Color::from_rgba(120, 255, 160, 255),
+            _ => WHITE,
+        };
+        assets.draw_sprite(
+            key,
+            sx - size * 0.5,
+            sy - size * 0.5,
+            size,
+            size,
+            false,
+            tint,
+        );
+    }
+
+    // Plasma shots traveling down the tunnel.
+    for shot in &race.shots {
+        let persp = (1.15 - shot.z).clamp(0.15, 1.15);
+        let sx = cx + shot.lane_x * max_rx * persp;
+        let sy = cy + shot.lane_y * max_ry * persp;
+        draw_circle(sx, sy, 6.0 * persp, Color::from_rgba(110, 245, 255, 255));
+    }
+
+    // Jim's Pocket Rocket in foreground.
+    let jx = cx + race.jim_x * max_rx * 0.88;
+    let jy = cy + race.jim_y * max_ry * 0.88;
+    if race.boost_timer > 0.0 {
+        draw_circle(
+            jx,
+            jy + 22.0,
+            16.0 + (state.sim_time * 35.0).sin() * 4.0,
+            Color::from_rgba(90, 240, 255, 210),
+        );
+    }
+    let rocket_tint = if race.hit_stun_timer > 0.0 {
+        Color::from_rgba(255, 120, 120, 255)
+    } else {
+        WHITE
+    };
+    assets.draw_sprite(
+        SpriteKey::RocketJim,
+        jx - 28.0,
+        jy - 28.0,
+        56.0,
+        56.0,
+        false,
+        rocket_tint,
+    );
+}
+
+fn draw_parallax_background(theme: StageTheme, origin: GameVec2, view_w: f32, time: f32) {
+    let band_colors = match theme {
+        StageTheme::Junkyard => [
+            Color::from_rgba(32, 20, 48, 255),
+            Color::from_rgba(58, 30, 68, 255),
+            Color::from_rgba(98, 46, 72, 255),
+            Color::from_rgba(148, 72, 60, 255),
+            Color::from_rgba(182, 106, 64, 255),
+        ],
+        StageTheme::Hell => [
+            Color::from_rgba(24, 8, 18, 255),
+            Color::from_rgba(54, 14, 26, 255),
+            Color::from_rgba(98, 22, 24, 255),
+            Color::from_rgba(154, 42, 24, 255),
+            Color::from_rgba(208, 76, 30, 255),
+        ],
+    };
     let band_h = VIRTUAL_HEIGHT / band_colors.len() as f32;
     for (i, &col) in band_colors.iter().enumerate() {
         draw_rectangle(
@@ -89,7 +245,7 @@ fn draw_parallax_background(origin: GameVec2, view_w: f32, time: f32) {
         );
     }
 
-    // Layer 1: Distant smoky factories (parallax 0.15).
+    // Layer 1: Distant silhouettes (factories vs jagged obsidian spires & magma falls).
     let span = 220.0;
     let scroll1 = origin.x * 0.15;
     let first1 = ((origin.x - scroll1) / span).floor() as i32 - 1;
@@ -97,46 +253,56 @@ fn draw_parallax_background(origin: GameVec2, view_w: f32, time: f32) {
         let bx = origin.x + (k as f32 * span - (scroll1 % span));
         let h = 95.0 + ((k * 37).abs() % 55) as f32;
         let by = origin.y + VIRTUAL_HEIGHT - h - 55.0;
-        draw_rectangle(bx, by, 140.0, h + 60.0, Color::from_rgba(44, 28, 52, 210));
-        // Smokestack.
-        draw_rectangle(
-            bx + 24.0,
-            by - 36.0,
-            18.0,
-            38.0,
-            Color::from_rgba(38, 24, 46, 220),
-        );
-        let puff_x = bx + 32.0 + (time * 18.0 + k as f32 * 9.0).sin() * 10.0;
-        draw_circle(puff_x, by - 48.0, 12.0, Color::from_rgba(120, 92, 110, 90));
+        match theme {
+            StageTheme::Junkyard => {
+                draw_rectangle(bx, by, 140.0, h + 60.0, Color::from_rgba(44, 28, 52, 210));
+                draw_rectangle(
+                    bx + 24.0,
+                    by - 36.0,
+                    18.0,
+                    38.0,
+                    Color::from_rgba(38, 24, 46, 220),
+                );
+                let puff_x = bx + 32.0 + (time * 18.0 + k as f32 * 9.0).sin() * 10.0;
+                draw_circle(puff_x, by - 48.0, 12.0, Color::from_rgba(120, 92, 110, 90));
+            }
+            StageTheme::Hell => {
+                draw_triangle(
+                    vec2(bx, origin.y + VIRTUAL_HEIGHT),
+                    vec2(bx + 130.0, origin.y + VIRTUAL_HEIGHT),
+                    vec2(bx + 65.0, by - 25.0),
+                    Color::from_rgba(48, 14, 22, 225),
+                );
+                // Distant lava fall glow.
+                draw_rectangle(
+                    bx + 60.0,
+                    by + 15.0,
+                    10.0,
+                    h + 45.0,
+                    Color::from_rgba(245, 110, 35, 140),
+                );
+            }
+        }
     }
 
-    // Layer 2: Mid-distant junk car piles & cranes (parallax 0.35).
+    // Layer 2: Mid-ground silhouettes (parallax 0.35).
     let span2 = 260.0;
     let scroll2 = origin.x * 0.35;
     let first2 = ((origin.x - scroll2) / span2).floor() as i32 - 1;
     for k in first2..(first2 + 7) {
         let bx = origin.x + (k as f32 * span2 - (scroll2 % span2));
         let by = origin.y + VIRTUAL_HEIGHT - 85.0;
-        draw_rectangle(bx, by, 190.0, 90.0, Color::from_rgba(62, 42, 46, 225));
-        draw_rectangle(
-            bx + 18.0,
-            by - 28.0,
-            74.0,
-            30.0,
-            Color::from_rgba(78, 52, 54, 230),
-        );
-        draw_line(
-            bx + 130.0,
-            by,
-            bx + 150.0,
-            by - 125.0,
-            3.0,
-            Color::from_rgba(52, 36, 42, 220),
-        );
+        let col = match theme {
+            StageTheme::Junkyard => Color::from_rgba(62, 42, 46, 225),
+            StageTheme::Hell => Color::from_rgba(72, 24, 26, 230),
+        };
+        draw_rectangle(bx, by, 190.0, 90.0, col);
+        draw_rectangle(bx + 18.0, by - 28.0, 74.0, 30.0, col);
     }
 }
 
 fn draw_platforms(state: &GameState, cam_x: f32, view_w: f32) {
+    let hell = state.level.theme == StageTheme::Hell;
     for plat in &state.level.platforms {
         if plat.rect.right() < cam_x - 40.0 || plat.rect.x > cam_x + view_w + 40.0 {
             continue;
@@ -144,46 +310,46 @@ fn draw_platforms(state: &GameState, cam_x: f32, view_w: f32) {
         let r = plat.rect;
         match plat.style {
             PlatformStyle::ScrapGround | PlatformStyle::BossFloor => {
-                draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(74, 58, 52, 255));
-                draw_rectangle(r.x, r.y, r.w, 12.0, Color::from_rgba(124, 96, 76, 255));
-                draw_line(
-                    r.x,
-                    r.y,
-                    r.right(),
-                    r.y,
-                    2.0,
-                    Color::from_rgba(178, 146, 108, 255),
-                );
-                // Scrap panel seams.
-                let mut sx = r.x + 32.0;
-                while sx < r.right() {
-                    draw_line(
-                        sx,
-                        r.y + 12.0,
-                        sx,
-                        r.y + 52.0,
-                        1.5,
-                        Color::from_rgba(52, 40, 36, 255),
-                    );
-                    sx += 64.0;
-                }
+                let base = if hell {
+                    Color::from_rgba(52, 28, 36, 255)
+                } else {
+                    Color::from_rgba(74, 58, 52, 255)
+                };
+                let cap = if hell {
+                    Color::from_rgba(116, 44, 48, 255)
+                } else {
+                    Color::from_rgba(124, 96, 76, 255)
+                };
+                let rim = if hell {
+                    Color::from_rgba(218, 92, 56, 255)
+                } else {
+                    Color::from_rgba(178, 146, 108, 255)
+                };
+                draw_rectangle(r.x, r.y, r.w, r.h, base);
+                draw_rectangle(r.x, r.y, r.w, 12.0, cap);
+                draw_line(r.x, r.y, r.right(), r.y, 2.0, rim);
             }
             PlatformStyle::CarPile => {
-                draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(92, 66, 62, 255));
-                draw_rectangle(
-                    r.x + 6.0,
-                    r.y + 6.0,
-                    r.w - 12.0,
-                    14.0,
-                    Color::from_rgba(164, 82, 68, 255),
-                );
-                draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, Color::from_rgba(36, 24, 24, 255));
+                let body = if hell {
+                    Color::from_rgba(78, 34, 40, 255)
+                } else {
+                    Color::from_rgba(92, 66, 62, 255)
+                };
+                let top = if hell {
+                    Color::from_rgba(176, 64, 46, 255)
+                } else {
+                    Color::from_rgba(164, 82, 68, 255)
+                };
+                draw_rectangle(r.x, r.y, r.w, r.h, body);
+                draw_rectangle(r.x + 6.0, r.y + 6.0, r.w - 12.0, 14.0, top);
+                draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, Color::from_rgba(32, 18, 22, 255));
             }
             PlatformStyle::SteelGirder => {
-                let col = if plat.kind == PlatformKind::OneWay {
-                    Color::from_rgba(178, 134, 48, 255)
-                } else {
-                    Color::from_rgba(94, 106, 122, 255)
+                let col = match (hell, plat.kind) {
+                    (true, PlatformKind::OneWay) => Color::from_rgba(205, 95, 42, 255),
+                    (true, PlatformKind::Solid) => Color::from_rgba(86, 48, 62, 255),
+                    (false, PlatformKind::OneWay) => Color::from_rgba(178, 134, 48, 255),
+                    (false, PlatformKind::Solid) => Color::from_rgba(94, 106, 122, 255),
                 };
                 draw_rectangle(r.x, r.y, r.w, r.h, col);
                 draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.5, Color::from_rgba(28, 30, 38, 255));
@@ -195,7 +361,7 @@ fn draw_platforms(state: &GameState, cam_x: f32, view_w: f32) {
                         gx + 10.0,
                         r.bottom() - 2.0,
                         1.5,
-                        Color::from_rgba(52, 46, 36, 180),
+                        Color::from_rgba(52, 40, 36, 180),
                     );
                     gx += 24.0;
                 }
@@ -240,12 +406,22 @@ fn draw_hazards(state: &GameState, cam_x: f32, view_w: f32) {
                     x += 42.0;
                 }
             }
+            HazardKind::Lava => {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(210, 58, 22, 240));
+                let mut x = r.x + 14.0;
+                while x < r.right() - 12.0 {
+                    let r_bub = 3.5 + ((state.sim_time * 5.2 + x * 0.2).sin().abs()) * 4.5;
+                    draw_circle(x, r.y + 6.0, r_bub, Color::from_rgba(255, 205, 65, 230));
+                    x += 36.0;
+                }
+            }
         }
     }
 }
 
 fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
-    // Tire Stacks (squash visually on bounce!).
+    let hell = state.level.theme == StageTheme::Hell;
+
     for tire in &state.level.tire_stacks {
         let squash = tire.compression * 10.0;
         let r = tire.rect;
@@ -253,12 +429,22 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         let y = r.y + squash;
         for layer in 0..3 {
             let ly = y + (layer as f32) * (h / 3.0);
+            let fill = if hell {
+                Color::from_rgba(110, 42, 32, 255)
+            } else {
+                Color::from_rgba(38, 40, 48, 255)
+            };
+            let border = if hell {
+                Color::from_rgba(235, 130, 55, 255)
+            } else {
+                Color::from_rgba(110, 118, 134, 255)
+            };
             draw_rectangle(
                 r.x + (layer as f32 % 2.0) * 2.0,
                 ly,
                 r.w - 4.0,
                 (h / 3.0) - 2.0,
-                Color::from_rgba(38, 40, 48, 255),
+                fill,
             );
             draw_rectangle_lines(
                 r.x + (layer as f32 % 2.0) * 2.0,
@@ -266,12 +452,11 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
                 r.w - 4.0,
                 (h / 3.0) - 2.0,
                 1.5,
-                Color::from_rgba(110, 118, 134, 255),
+                border,
             );
         }
     }
 
-    // Overhead Whip Hooks + glowing latch range ring.
     for hook in &state.level.whip_hooks {
         draw_line(
             hook.pos.x,
@@ -301,10 +486,8 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         );
     }
 
-    // Scrap Compactors.
     for comp in &state.level.compactors {
         let head = comp.current_head_rect();
-        // Hydraulic piston shaft.
         let shaft_h = (head.y - (comp.base_rect.y - 26.0)).max(8.0);
         draw_rectangle(
             head.x + head.w * 0.35,
@@ -320,7 +503,6 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         };
         draw_rectangle(head.x, head.y, head.w, head.h, head_col);
         draw_rectangle_lines(head.x, head.y, head.w, head.h, 2.0, BLACK);
-        // Hazard stripes.
         draw_rectangle(
             head.x + 4.0,
             head.bottom() - 10.0,
@@ -330,7 +512,6 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         );
     }
 
-    // Moving Crane Platforms.
     for mp in &state.level.moving_platforms {
         let r = mp.rect();
         draw_line(
@@ -345,7 +526,6 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, Color::from_rgba(32, 24, 18, 255));
     }
 
-    // Checkpoints.
     for cp in &state.level.checkpoints {
         let key = if cp.activated {
             SpriteKey::CheckpointOn
@@ -355,9 +535,8 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         assets.draw_sprite(key, cp.pos.x, cp.pos.y, 32.0, 48.0, false, WHITE);
     }
 
-    // Cow & Refrigerator Catapult Set-Piece!
+    // Cow & Fridge (or Hell-Bell in Level 2) Catapult!
     let cat = &state.level.cow_catapult;
-    // Wooden seesaw plank.
     let tilt = if cat.state == CatapultState::Ready {
         0.0
     } else {
@@ -377,7 +556,6 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
         vec2(cat.seesaw_pos.x + 47.0, cat.seesaw_pos.y),
         Color::from_rgba(120, 74, 40, 255),
     );
-    // Pulley rope & wheel.
     if cat.state == CatapultState::Ready {
         draw_line(
             cat.pulley_rect.center().x,
@@ -398,8 +576,13 @@ fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
             Color::from_rgba(120, 120, 130, 255)
         },
     );
+    let weight_key = if hell {
+        SpriteKey::HellBell
+    } else {
+        SpriteKey::Fridge
+    };
     assets.draw_sprite(
-        SpriteKey::Fridge,
+        weight_key,
         cat.fridge_pos.x,
         cat.fridge_pos.y,
         32.0,
@@ -478,6 +661,14 @@ fn draw_enemies(state: &GameState, assets: &AssetManager) {
                 }
             }
             EnemyKind::RollingTire => SpriteKey::Tire,
+            EnemyKind::Snowman => SpriteKey::Snowman,
+            EnemyKind::DemonImp => {
+                if frame_even {
+                    SpriteKey::DemonImp1
+                } else {
+                    SpriteKey::DemonImp2
+                }
+            }
         };
         assets.draw_sprite(
             key,
@@ -494,10 +685,17 @@ fn draw_enemies(state: &GameState, assets: &AssetManager) {
 fn draw_boss_and_finale(state: &GameState, assets: &AssetManager) {
     let boss = &state.boss;
     if boss.phase != BossPhase::Defeated || boss.defeat_timer > 0.0 {
-        let key = match boss.action {
-            crate::game::boss::BossAction::SpitFish => SpriteKey::ChuckMouth,
-            crate::game::boss::BossAction::JumpSlam => SpriteKey::ChuckSlam,
-            _ => SpriteKey::ChuckIdle,
+        let key = match boss.kind {
+            BossKind::Chuck => match boss.action {
+                BossAction::SpitFish => SpriteKey::ChuckMouth,
+                BossAction::JumpSlam => SpriteKey::ChuckSlam,
+                _ => SpriteKey::ChuckIdle,
+            },
+            BossKind::EvilTheCat => match boss.action {
+                BossAction::SpitFish | BossAction::FlameDash => SpriteKey::EvilCatAttack,
+                BossAction::JumpSlam => SpriteKey::EvilCatLeap,
+                _ => SpriteKey::EvilCatIdle,
+            },
         };
         let tint = if boss.flash_timer > 0.0 {
             Color::from_rgba(255, 130, 130, 255)
@@ -531,12 +729,10 @@ fn draw_boss_and_finale(state: &GameState, assets: &AssetManager) {
 fn draw_player(state: &GameState, assets: &AssetManager) {
     let p = &state.player;
 
-    // Blink during post-damage invulnerability frames.
     if p.invuln_timer > 0.0 && ((state.sim_time * 24.0) as u32).is_multiple_of(2) {
         return;
     }
 
-    // Draw whip-swing rope attached to active hook.
     if let Some(swing) = p.swing {
         let hook_pos = state.level.whip_hooks[swing.hook_index].pos;
         let hand = p.center();
@@ -581,7 +777,6 @@ fn draw_player(state: &GameState, assets: &AssetManager) {
     let draw_y = p.hitbox().bottom() - base_h;
     assets.draw_sprite(key, draw_x, draw_y, base_w, base_h, flip, WHITE);
 
-    // Whip attack visual lash!
     if let Some(whip_box) = p.whip_hitbox() {
         let start_x = if p.facing == Facing::Right {
             whip_box.x
@@ -618,7 +813,6 @@ fn draw_player(state: &GameState, assets: &AssetManager) {
         );
     }
 
-    // Muzzle flash when firing blaster.
     if p.muzzle_flash_timer > 0.0 {
         let m = p.muzzle_position();
         draw_circle(m.x, m.y, 7.0, Color::from_rgba(120, 245, 255, 220));
@@ -689,6 +883,20 @@ fn draw_projectiles(state: &GameState) {
                     Color::from_rgba(255, 195, 55, 235),
                 );
             }
+            ProjectileKind::Fireball => {
+                draw_circle(
+                    proj.pos.x,
+                    proj.pos.y,
+                    proj.radius + 3.0,
+                    Color::from_rgba(255, 85, 25, 190),
+                );
+                draw_circle(
+                    proj.pos.x,
+                    proj.pos.y,
+                    proj.radius,
+                    Color::from_rgba(255, 220, 80, 255),
+                );
+            }
         }
     }
 }
@@ -712,5 +920,23 @@ fn draw_particles_and_texts(state: &GameState, assets: &AssetManager) {
         assets
             .font
             .draw_centered_shadow(&ft.text, ft.pos.x, ft.pos.y, 1.15, col);
+    }
+}
+
+fn draw_world_hitboxes(state: &GameState) {
+    let pb = state.player.hitbox();
+    draw_rectangle_lines(pb.x, pb.y, pb.w, pb.h, 1.5, GREEN);
+    if let Some(wb) = state.player.whip_hitbox() {
+        draw_rectangle_lines(wb.x, wb.y, wb.w, wb.h, 1.5, MAGENTA);
+    }
+    for e in &state.level.enemies {
+        if e.alive {
+            let eb = e.bounds();
+            draw_rectangle_lines(eb.x, eb.y, eb.w, eb.h, 1.5, RED);
+        }
+    }
+    if state.boss.active && state.boss.phase != BossPhase::Defeated {
+        let bb = state.boss.bounds();
+        draw_rectangle_lines(bb.x, bb.y, bb.w, bb.h, 1.5, ORANGE);
     }
 }

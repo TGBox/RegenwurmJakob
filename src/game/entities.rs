@@ -11,6 +11,7 @@ pub enum ProjectileKind {
     ChuckFish,
     CrowScrap,
     Shockwave,
+    Fireball,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +38,8 @@ pub enum EnemyKind {
     PsychoCrow,
     GuardDog,
     RollingTire,
+    Snowman,
+    DemonImp,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +75,8 @@ impl Enemy {
             EnemyKind::PsychoCrow => (Vec2::new(34.0, 28.0), 3, 150),
             EnemyKind::GuardDog => (Vec2::new(40.0, 30.0), 5, 250),
             EnemyKind::RollingTire => (Vec2::new(30.0, 30.0), 4, 200),
+            EnemyKind::Snowman => (Vec2::new(34.0, 42.0), 6, 300),
+            EnemyKind::DemonImp => (Vec2::new(34.0, 28.0), 4, 200),
         };
         Self {
             id,
@@ -79,9 +84,10 @@ impl Enemy {
             pos,
             vel: Vec2::new(
                 match kind {
-                    EnemyKind::PsychoCrow => 70.0,
+                    EnemyKind::PsychoCrow | EnemyKind::DemonImp => 75.0,
                     EnemyKind::GuardDog => 65.0,
                     EnemyKind::RollingTire => -145.0,
+                    EnemyKind::Snowman => 35.0,
                 },
                 0.0,
             ),

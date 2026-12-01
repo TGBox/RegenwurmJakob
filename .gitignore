@@ -11,3 +11,5 @@ assets/audio/*.ogg
 assets/audio/*.mp3
 assets/fonts/*.ttf
 assets/fonts/*.otf
+save_data.cfg
+save_data.cfg.tmp

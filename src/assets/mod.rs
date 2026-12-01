@@ -12,6 +12,7 @@ use macroquad::audio::{
 };
 use macroquad::prelude::*;
 
+use crate::game::level::StageId;
 use crate::game::{GameEvent, GameScreen};
 use atlas::{AtlasConfig, SpriteKey};
 use procedural_art::{generate_procedural_sprite, PixelFont};
@@ -26,6 +27,8 @@ pub struct SpriteDrawable {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BgmTrack {
     NewJunkCity,
+    AndyAsteroids,
+    WhatTheHeck,
     Boss,
 }
 
@@ -172,6 +175,9 @@ impl AssetManager {
                 GameEvent::CompactorSlam => SoundKey::CompactorSlam,
                 GameEvent::BossRoar => SoundKey::BossRoar,
                 GameEvent::BossDefeated => SoundKey::BossDefeat,
+                GameEvent::RocketBoost => SoundKey::RocketBoost,
+                GameEvent::FireballFired => SoundKey::Fireball,
+                GameEvent::RaceFinished => SoundKey::GroovyFanfare,
                 GameEvent::MenuMove => SoundKey::MenuMove,
                 GameEvent::MenuSelect => SoundKey::MenuSelect,
             };
@@ -182,20 +188,28 @@ impl AssetManager {
         }
     }
 
-    pub fn sync_bgm(&mut self, screen: GameScreen, boss_active: bool, muted: bool) {
+    pub fn sync_bgm(&mut self, screen: GameScreen, stage: StageId, boss_active: bool, muted: bool) {
         let desired = if muted {
             None
         } else {
             match screen {
+                GameScreen::AndyAsteroids => Some(BgmTrack::AndyAsteroids),
                 GameScreen::Playing => Some(if boss_active {
                     BgmTrack::Boss
                 } else {
-                    BgmTrack::NewJunkCity
+                    match stage {
+                        StageId::NewJunkCity => BgmTrack::NewJunkCity,
+                        StageId::AndyAsteroids => BgmTrack::AndyAsteroids,
+                        StageId::WhatTheHeck => BgmTrack::WhatTheHeck,
+                    }
                 }),
                 GameScreen::Paused => self.active_bgm,
                 GameScreen::Title
+                | GameScreen::LevelSelect
+                | GameScreen::HighScores
                 | GameScreen::Controls
                 | GameScreen::LevelClear
+                | GameScreen::CampaignClear
                 | GameScreen::GameOver => None,
             }
         };
@@ -205,20 +219,14 @@ impl AssetManager {
         }
 
         if let Some(prev) = self.active_bgm {
-            let prev_key = match prev {
-                BgmTrack::NewJunkCity => SoundKey::BgmNewJunkCity,
-                BgmTrack::Boss => SoundKey::BgmBoss,
-            };
+            let prev_key = track_to_sound_key(prev);
             if let Some(s) = self.sounds.get(&prev_key) {
                 stop_sound(s);
             }
         }
 
         if let Some(next) = desired {
-            let next_key = match next {
-                BgmTrack::NewJunkCity => SoundKey::BgmNewJunkCity,
-                BgmTrack::Boss => SoundKey::BgmBoss,
-            };
+            let next_key = track_to_sound_key(next);
             if let Some(s) = self.sounds.get(&next_key) {
                 play_sound(
                     s,
@@ -231,6 +239,15 @@ impl AssetManager {
         }
 
         self.active_bgm = desired;
+    }
+}
+
+fn track_to_sound_key(track: BgmTrack) -> SoundKey {
+    match track {
+        BgmTrack::NewJunkCity => SoundKey::BgmNewJunkCity,
+        BgmTrack::AndyAsteroids => SoundKey::BgmAndyAsteroids,
+        BgmTrack::WhatTheHeck => SoundKey::BgmWhatTheHeck,
+        BgmTrack::Boss => SoundKey::BgmBoss,
     }
 }
 

@@ -1,8 +1,14 @@
-//! Boss Chuck (New Junk City endboss) 3-phase AI and the iconic Cow-from-Orbit finale.
+//! Boss 3-phase AI (Chuck & Evil the Cat) and the iconic Cow-from-Orbit finale.
 
 use super::entities::{Projectile, ProjectileKind};
 use super::math::{Rect, Vec2};
 use super::player::Facing;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BossKind {
+    Chuck,
+    EvilTheCat,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BossPhase {
@@ -19,11 +25,13 @@ pub enum BossAction {
     SpitFish,
     ThrowTire,
     JumpSlam,
+    FlameDash,
     Recover,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChuckBoss {
+    pub kind: BossKind,
     pub pos: Vec2,
     pub vel: Vec2,
     pub size: Vec2,
@@ -50,6 +58,7 @@ pub enum BossStepSignal {
     None,
     Roar,
     SlamShockwave,
+    Fireball,
     DefeatExplosion,
     FinaleReady,
 }
@@ -58,6 +67,7 @@ impl ChuckBoss {
     pub fn new(spawn_x: f32, floor_y: f32, arena_min_x: f32, arena_max_x: f32) -> Self {
         let size = Vec2::new(76.0, 84.0);
         Self {
+            kind: BossKind::Chuck,
             pos: Vec2::new(spawn_x, floor_y - size.y),
             vel: Vec2::zero(),
             size,
@@ -67,6 +77,37 @@ impl ChuckBoss {
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 1.0,
+            sub_timer: 0.0,
+            shots_remaining: 0,
+            facing: Facing::Left,
+            flash_timer: 0.0,
+            defeat_timer: 0.0,
+            explosion_accum: 0.0,
+            arena_min_x,
+            arena_max_x,
+            floor_y,
+            on_ground: true,
+        }
+    }
+
+    pub fn new_evil_the_cat(
+        spawn_x: f32,
+        floor_y: f32,
+        arena_min_x: f32,
+        arena_max_x: f32,
+    ) -> Self {
+        let size = Vec2::new(74.0, 82.0);
+        Self {
+            kind: BossKind::EvilTheCat,
+            pos: Vec2::new(spawn_x, floor_y - size.y),
+            vel: Vec2::zero(),
+            size,
+            hp: 110,
+            max_hp: 110,
+            active: false,
+            phase: BossPhase::Phase1,
+            action: BossAction::Intro,
+            action_timer: 0.85,
             sub_timer: 0.0,
             shots_remaining: 0,
             facing: Facing::Left,
@@ -100,7 +141,7 @@ impl ChuckBoss {
     }
 
     /// Applies damage and updates boss phase thresholds (`100% -> 60% -> 25% -> 0%`).
-    /// Returns `true` if this hit defeated Chuck.
+    /// Returns `true` if this hit defeated the boss.
     pub fn take_damage(&mut self, amount: i32) -> bool {
         if !self.active || self.phase == BossPhase::Defeated {
             return false;
@@ -127,7 +168,7 @@ impl ChuckBoss {
         false
     }
 
-    /// Updates Chuck's state machine, physics, and projectile attacks.
+    /// Updates boss state machine, physics, and projectile attacks.
     pub fn update(
         &mut self,
         dt: f32,
@@ -154,18 +195,25 @@ impl ChuckBoss {
             return BossStepSignal::None;
         }
 
-        self.facing = if player_center.x < self.center().x {
-            Facing::Left
-        } else {
-            Facing::Right
-        };
+        if self.action != BossAction::FlameDash {
+            self.facing = if player_center.x < self.center().x {
+                Facing::Left
+            } else {
+                Facing::Right
+            };
+        }
 
-        let speed_mult = match self.phase {
-            BossPhase::Phase1 => 1.0,
-            BossPhase::Phase2 => 1.32,
-            BossPhase::Phase3 => 1.65,
-            BossPhase::Defeated => 0.0,
+        let base_mult = match self.kind {
+            BossKind::Chuck => 1.0,
+            BossKind::EvilTheCat => 1.18,
         };
+        let speed_mult = base_mult
+            * match self.phase {
+                BossPhase::Phase1 => 1.0,
+                BossPhase::Phase2 => 1.32,
+                BossPhase::Phase3 => 1.65,
+                BossPhase::Defeated => 0.0,
+            };
 
         let mut signal = BossStepSignal::None;
         self.action_timer -= dt;
@@ -174,13 +222,13 @@ impl ChuckBoss {
             BossAction::Intro => {
                 if self.action_timer <= 0.0 {
                     self.action = BossAction::Patrol;
-                    self.action_timer = 1.4;
+                    self.action_timer = 1.2;
                     signal = BossStepSignal::Roar;
                 }
             }
             BossAction::Patrol => {
                 let target_dir = self.facing.sign();
-                self.vel.x = target_dir * 105.0 * speed_mult;
+                self.vel.x = target_dir * 108.0 * speed_mult;
                 if self.action_timer <= 0.0 {
                     self.vel.x = 0.0;
                     self.choose_next_attack();
@@ -192,26 +240,55 @@ impl ChuckBoss {
                 if self.sub_timer <= 0.0 && self.shots_remaining > 0 {
                     self.shots_remaining -= 1;
                     self.sub_timer = match self.phase {
-                        BossPhase::Phase3 => 0.28,
-                        _ => 0.42,
+                        BossPhase::Phase3 => 0.25,
+                        _ => 0.38,
                     };
                     let dir_sign = self.facing.sign();
                     let spread = self.shots_remaining as f32 * 55.0;
-                    projectiles.push(Projectile {
-                        pos: Vec2::new(self.center().x + dir_sign * 26.0, self.pos.y + 30.0),
-                        vel: Vec2::new(dir_sign * (210.0 + spread), -360.0),
-                        radius: 11.0,
-                        kind: ProjectileKind::ChuckFish,
-                        damage: 15,
-                        from_player: false,
-                        lifetime: 3.5,
-                        gravity_scale: 0.48,
-                        alive: true,
-                    });
+                    match self.kind {
+                        BossKind::Chuck => {
+                            projectiles.push(Projectile {
+                                pos: Vec2::new(
+                                    self.center().x + dir_sign * 26.0,
+                                    self.pos.y + 30.0,
+                                ),
+                                vel: Vec2::new(dir_sign * (210.0 + spread), -360.0),
+                                radius: 11.0,
+                                kind: ProjectileKind::ChuckFish,
+                                damage: 15,
+                                from_player: false,
+                                lifetime: 3.5,
+                                gravity_scale: 0.48,
+                                alive: true,
+                            });
+                        }
+                        BossKind::EvilTheCat => {
+                            let to_player = (player_center - self.center()).normalized_or_zero();
+                            let angle_bias = (self.shots_remaining as f32 - 1.0) * 95.0;
+                            projectiles.push(Projectile {
+                                pos: Vec2::new(
+                                    self.center().x + dir_sign * 28.0,
+                                    self.pos.y + 28.0,
+                                ),
+                                vel: Vec2::new(
+                                    to_player.x * 310.0 + dir_sign * 40.0,
+                                    to_player.y * 260.0 + angle_bias - 40.0,
+                                ),
+                                radius: 10.0,
+                                kind: ProjectileKind::Fireball,
+                                damage: 18,
+                                from_player: false,
+                                lifetime: 3.2,
+                                gravity_scale: 0.14,
+                                alive: true,
+                            });
+                            signal = BossStepSignal::Fireball;
+                        }
+                    }
                 }
                 if self.action_timer <= 0.0 {
                     self.action = BossAction::Patrol;
-                    self.action_timer = 1.1 / speed_mult;
+                    self.action_timer = 1.0 / speed_mult;
                 }
             }
             BossAction::ThrowTire => {
@@ -219,11 +296,18 @@ impl ChuckBoss {
                 if self.shots_remaining > 0 && self.action_timer <= 0.45 {
                     self.shots_remaining = 0;
                     let dir_sign = self.facing.sign();
+                    let kind = match self.kind {
+                        BossKind::Chuck => ProjectileKind::CrowScrap,
+                        BossKind::EvilTheCat => ProjectileKind::Fireball,
+                    };
+                    if kind == ProjectileKind::Fireball {
+                        signal = BossStepSignal::Fireball;
+                    }
                     projectiles.push(Projectile {
-                        pos: Vec2::new(self.center().x + dir_sign * 30.0, self.floor_y - 18.0),
-                        vel: Vec2::new(dir_sign * 260.0 * speed_mult, -120.0),
-                        radius: 14.0,
-                        kind: ProjectileKind::CrowScrap,
+                        pos: Vec2::new(self.center().x + dir_sign * 30.0, self.floor_y - 22.0),
+                        vel: Vec2::new(dir_sign * 270.0 * speed_mult, -140.0),
+                        radius: 13.0,
+                        kind,
                         damage: 15,
                         from_player: false,
                         lifetime: 4.0,
@@ -236,12 +320,36 @@ impl ChuckBoss {
                     self.action_timer = 1.0 / speed_mult;
                 }
             }
+            BossAction::FlameDash => {
+                let dash_dir = self.facing.sign();
+                self.vel.x = dash_dir * 380.0;
+                self.sub_timer -= dt;
+                if self.sub_timer <= 0.0 {
+                    self.sub_timer = 0.22;
+                    projectiles.push(Projectile {
+                        pos: Vec2::new(self.center().x, self.floor_y - 16.0),
+                        vel: Vec2::new(-dash_dir * 60.0, -180.0),
+                        radius: 9.0,
+                        kind: ProjectileKind::Fireball,
+                        damage: 15,
+                        from_player: false,
+                        lifetime: 1.4,
+                        gravity_scale: 0.4,
+                        alive: true,
+                    });
+                    signal = BossStepSignal::Fireball;
+                }
+                if self.action_timer <= 0.0 {
+                    self.vel.x = 0.0;
+                    self.action = BossAction::Recover;
+                    self.action_timer = 0.55;
+                }
+            }
             BossAction::JumpSlam => {
                 if self.on_ground && self.action_timer > 0.35 {
-                    // Leap toward player horizontally.
-                    let jump_dir = (player_center.x - self.center().x).clamp(-240.0, 240.0);
-                    self.vel.x = jump_dir * 1.4;
-                    self.vel.y = -580.0;
+                    let jump_dir = (player_center.x - self.center().x).clamp(-260.0, 260.0);
+                    self.vel.x = jump_dir * 1.45;
+                    self.vel.y = -590.0;
                     self.on_ground = false;
                 }
                 if !self.on_ground {
@@ -266,19 +374,19 @@ impl ChuckBoss {
                         });
                     }
                     self.action = BossAction::Recover;
-                    self.action_timer = 0.65 / speed_mult;
+                    self.action_timer = 0.6 / speed_mult;
                 }
             }
             BossAction::Recover => {
                 self.vel.x = 0.0;
                 if self.action_timer <= 0.0 {
                     self.action = BossAction::Patrol;
-                    self.action_timer = 1.1 / speed_mult;
+                    self.action_timer = 1.0 / speed_mult;
                 }
             }
         }
 
-        // Integrate Chuck position and clamp inside boss arena.
+        // Integrate boss position and clamp inside boss arena.
         self.pos += self.vel * dt;
         if self.pos.y + self.size.y >= self.floor_y {
             self.pos.y = self.floor_y - self.size.y;
@@ -294,8 +402,8 @@ impl ChuckBoss {
     }
 
     fn choose_next_attack(&mut self) {
-        match self.phase {
-            BossPhase::Phase1 => {
+        match (self.kind, self.phase) {
+            (BossKind::Chuck, BossPhase::Phase1) => {
                 if self.hp % 2 == 0 {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 2;
@@ -307,7 +415,7 @@ impl ChuckBoss {
                     self.action_timer = 0.85;
                 }
             }
-            BossPhase::Phase2 => {
+            (BossKind::Chuck, BossPhase::Phase2) => {
                 if self.hp % 3 == 0 {
                     self.action = BossAction::JumpSlam;
                     self.action_timer = 0.8;
@@ -318,7 +426,7 @@ impl ChuckBoss {
                     self.action_timer = 1.4;
                 }
             }
-            BossPhase::Phase3 => {
+            (BossKind::Chuck, BossPhase::Phase3) => {
                 if self.hp % 2 == 0 {
                     self.action = BossAction::JumpSlam;
                     self.action_timer = 0.75;
@@ -329,13 +437,53 @@ impl ChuckBoss {
                     self.action_timer = 1.0;
                 }
             }
-            BossPhase::Defeated => {}
+            (BossKind::EvilTheCat, BossPhase::Phase1) => {
+                if self.hp % 2 == 0 {
+                    self.action = BossAction::SpitFish;
+                    self.shots_remaining = 2;
+                    self.sub_timer = 0.16;
+                    self.action_timer = 1.1;
+                } else {
+                    self.action = BossAction::ThrowTire;
+                    self.shots_remaining = 1;
+                    self.action_timer = 0.75;
+                }
+            }
+            (BossKind::EvilTheCat, BossPhase::Phase2) => {
+                if self.hp % 2 == 0 {
+                    self.action = BossAction::FlameDash;
+                    self.sub_timer = 0.12;
+                    self.action_timer = 0.95;
+                } else {
+                    self.action = BossAction::SpitFish;
+                    self.shots_remaining = 3;
+                    self.sub_timer = 0.14;
+                    self.action_timer = 1.2;
+                }
+            }
+            (BossKind::EvilTheCat, BossPhase::Phase3) => {
+                let pick = self.hp % 3;
+                if pick == 0 {
+                    self.action = BossAction::JumpSlam;
+                    self.action_timer = 0.7;
+                } else if pick == 1 {
+                    self.action = BossAction::FlameDash;
+                    self.sub_timer = 0.10;
+                    self.action_timer = 0.9;
+                } else {
+                    self.action = BossAction::SpitFish;
+                    self.shots_remaining = 3;
+                    self.sub_timer = 0.12;
+                    self.action_timer = 1.0;
+                }
+            }
+            (_, BossPhase::Defeated) => {}
         }
     }
 }
 
 /// Classic Earthworm Jim ending gag: the cow launched earlier in the level plummets from orbit
-/// onto Chuck's defeated spot!
+/// onto the defeated boss's spot!
 #[derive(Debug, Clone, PartialEq)]
 pub struct CowOrbitFinale {
     pub active: bool,
@@ -387,7 +535,12 @@ impl CowOrbitFinale {
             (false, false)
         } else {
             self.splat_timer -= dt;
-            (false, self.splat_timer <= 0.0)
+            if self.splat_timer <= 0.0 {
+                self.active = false;
+                (false, true)
+            } else {
+                (false, false)
+            }
         }
     }
 }

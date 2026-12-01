@@ -229,7 +229,9 @@ impl Player {
             Facing::Right => body.right() - 4.0,
             Facing::Left => body.x - WHIP_REACH + 4.0,
         };
-        Some(Rect::new(x, body.y + 4.0, WHIP_REACH, 24.0))
+        let whip_h = 28.0;
+        let y = body.y + (body.h - whip_h) * 0.5;
+        Some(Rect::new(x, y, WHIP_REACH, whip_h))
     }
 
     /// Applies damage if the player is vulnerable; returns `true` when hit.

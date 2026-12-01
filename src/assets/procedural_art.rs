@@ -415,6 +415,134 @@ pub fn generate_procedural_sprite(key: SpriteKey) -> Texture2D {
             c.add_outline(OUTLINE);
             c
         }
+        SpriteKey::Snowman => {
+            let mut c = PixelCanvas::new(34, 42);
+            let snow = [242, 246, 252, 255];
+            let shade = [188, 206, 228, 255];
+            // Top hat & flaming brimstone eyes.
+            c.fill_rect(10, 2, 14, 7, [36, 36, 46, 255]);
+            c.fill_rect(7, 8, 20, 3, [54, 42, 62, 255]);
+            c.fill_circle(17, 17, 7, snow);
+            c.fill_circle(15, 19, 4, shade);
+            c.fill_circle(17, 30, 10, snow);
+            c.fill_circle(14, 33, 6, shade);
+            // Fiery eyes + carrot nose + red scarf.
+            c.fill_rect(14, 15, 2, 3, [255, 110, 35, 255]);
+            c.fill_rect(19, 15, 2, 3, [255, 110, 35, 255]);
+            c.fill_rect(21, 18, 6, 2, [255, 145, 30, 255]);
+            c.fill_rect(11, 22, 12, 3, SUIT_RED);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::DemonImp1 | SpriteKey::DemonImp2 => {
+            let mut c = PixelCanvas::new(34, 28);
+            let skin = [208, 42, 56, 255];
+            let wing = [118, 24, 44, 255];
+            let horn = [255, 215, 75, 255];
+            let wing_up = key == SpriteKey::DemonImp1;
+            c.fill_circle(16, 15, 7, skin);
+            c.fill_circle(21, 11, 5, skin);
+            c.fill_rect(19, 4, 2, 4, horn);
+            c.fill_rect(23, 4, 2, 4, horn);
+            c.fill_rect(22, 9, 3, 3, [255, 240, 90, 255]);
+            if wing_up {
+                c.fill_rect(6, 3, 10, 7, wing);
+            } else {
+                c.fill_rect(6, 17, 10, 7, wing);
+            }
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::EvilCatIdle | SpriteKey::EvilCatAttack | SpriteKey::EvilCatLeap => {
+            let mut c = PixelCanvas::new(74, 82);
+            let fur = [108, 52, 134, 255];
+            let dark_fur = [72, 32, 94, 255];
+            let belly = [178, 122, 198, 255];
+            let y_shift = if key == SpriteKey::EvilCatLeap { -4 } else { 0 };
+            // Pointy ears & cat head.
+            c.fill_rect(18, 6 + y_shift, 8, 12, fur);
+            c.fill_rect(48, 6 + y_shift, 8, 12, fur);
+            c.fill_rect(20, 10 + y_shift, 4, 6, WORM_PINK);
+            c.fill_rect(50, 10 + y_shift, 4, 6, WORM_PINK);
+            c.fill_rect(18, 16 + y_shift, 38, 26, fur);
+            // Torso & spiked red collar.
+            c.fill_rect(14, 40 + y_shift, 46, 30, dark_fur);
+            c.fill_rect(24, 44 + y_shift, 26, 22, belly);
+            c.fill_rect(16, 38 + y_shift, 42, 5, SUIT_RED);
+            // Glowing yellow eyes.
+            c.fill_rect(24, 22 + y_shift, 8, 6, [255, 235, 65, 255]);
+            c.fill_rect(42, 22 + y_shift, 8, 6, [255, 235, 65, 255]);
+            c.fill_rect(27, 23 + y_shift, 2, 4, EYE_PUPIL);
+            c.fill_rect(45, 23 + y_shift, 2, 4, EYE_PUPIL);
+            // Fangs / open mouth on attack.
+            let mh = if key == SpriteKey::EvilCatAttack {
+                12
+            } else {
+                6
+            };
+            c.fill_rect(26, 31 + y_shift, 22, mh, [42, 12, 24, 255]);
+            c.fill_rect(28, 31 + y_shift, 3, 4, EYE_WHITE);
+            c.fill_rect(43, 31 + y_shift, 3, 4, EYE_WHITE);
+            // Claws & feet.
+            c.fill_rect(6, 42 + y_shift, 10, 16, fur);
+            c.fill_rect(58, 42 + y_shift, 10, 16, fur);
+            c.fill_rect(16, 68, 15, 11, fur);
+            c.fill_rect(43, 68, 15, 11, fur);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::RocketJim => {
+            let mut c = PixelCanvas::new(48, 48);
+            // Pocket Rocket rear 3/4 view + Jim riding it!
+            c.fill_rect(12, 22, 24, 16, SUIT_RED);
+            c.fill_rect(16, 20, 16, 8, [220, 226, 238, 255]);
+            c.fill_rect(8, 30, 8, 8, SUIT_DARK_RED);
+            c.fill_rect(32, 30, 8, 8, SUIT_DARK_RED);
+            c.fill_circle(24, 34, 6, [255, 195, 55, 255]);
+            // Jim torso & pink head leaning forward.
+            c.fill_rect(18, 12, 12, 12, SUIT_WHITE);
+            c.fill_rect(19, 5, 10, 9, WORM_PINK);
+            c.fill_rect(20, 7, 3, 3, EYE_WHITE);
+            c.fill_rect(25, 7, 3, 3, EYE_WHITE);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::PsyCrowShip => {
+            let mut c = PixelCanvas::new(48, 48);
+            c.fill_rect(10, 20, 28, 14, [38, 38, 52, 255]);
+            c.fill_rect(14, 18, 20, 6, [245, 195, 45, 255]);
+            c.fill_circle(24, 14, 7, [78, 46, 118, 255]);
+            c.fill_rect(22, 13, 6, 3, [255, 75, 75, 255]);
+            c.fill_circle(24, 32, 5, [120, 240, 255, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::Asteroid => {
+            let mut c = PixelCanvas::new(40, 40);
+            c.fill_circle(20, 20, 16, [132, 118, 108, 255]);
+            c.fill_circle(15, 15, 5, [92, 80, 74, 255]);
+            c.fill_circle(26, 24, 4, [92, 80, 74, 255]);
+            c.fill_circle(25, 13, 3, [168, 154, 142, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::BoostRing => {
+            let mut c = PixelCanvas::new(32, 32);
+            c.fill_circle(16, 16, 12, [70, 225, 255, 255]);
+            c.fill_circle(16, 16, 8, [255, 235, 90, 255]);
+            c.fill_circle(16, 16, 4, EYE_WHITE);
+            c.add_outline(OUTLINE);
+            c
+        }
+        SpriteKey::HellBell => {
+            let mut c = PixelCanvas::new(32, 42);
+            c.fill_rect(10, 6, 12, 10, [198, 148, 56, 255]);
+            c.fill_rect(6, 16, 20, 18, [224, 174, 68, 255]);
+            c.fill_rect(4, 32, 24, 5, [162, 116, 42, 255]);
+            c.fill_circle(16, 37, 3, [96, 68, 32, 255]);
+            c.add_outline(OUTLINE);
+            c
+        }
     };
     c.to_texture_nearest()
 }

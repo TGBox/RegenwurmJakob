@@ -22,14 +22,18 @@ pub enum SoundKey {
     BossRoar,
     BossDefeat,
     GroovyFanfare,
+    RocketBoost,
+    Fireball,
     MenuMove,
     MenuSelect,
     BgmNewJunkCity,
+    BgmAndyAsteroids,
+    BgmWhatTheHeck,
     BgmBoss,
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 20] = [
+    pub const ALL: [SoundKey; 24] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -46,9 +50,13 @@ impl SoundKey {
         SoundKey::BossRoar,
         SoundKey::BossDefeat,
         SoundKey::GroovyFanfare,
+        SoundKey::RocketBoost,
+        SoundKey::Fireball,
         SoundKey::MenuMove,
         SoundKey::MenuSelect,
         SoundKey::BgmNewJunkCity,
+        SoundKey::BgmAndyAsteroids,
+        SoundKey::BgmWhatTheHeck,
         SoundKey::BgmBoss,
     ];
 
@@ -70,9 +78,13 @@ impl SoundKey {
             SoundKey::BossRoar => "sfx_boss_roar",
             SoundKey::BossDefeat => "sfx_boss_defeat",
             SoundKey::GroovyFanfare => "sfx_groovy",
+            SoundKey::RocketBoost => "sfx_rocket_boost",
+            SoundKey::Fireball => "sfx_fireball",
             SoundKey::MenuMove => "sfx_menu_move",
             SoundKey::MenuSelect => "sfx_menu_select",
             SoundKey::BgmNewJunkCity => "bgm_new_junk_city",
+            SoundKey::BgmAndyAsteroids => "bgm_andy_asteroids",
+            SoundKey::BgmWhatTheHeck => "bgm_what_the_heck",
             SoundKey::BgmBoss => "bgm_boss",
         }
     }
@@ -125,9 +137,13 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::GroovyFanfare => {
             gen_arpeggio(&[392.0, 493.88, 587.33, 783.99, 987.77], 0.11, 0.30)
         }
+        SoundKey::RocketBoost => gen_sweep(0.32, 180.0, 960.0, Wave::Saw, 0.32),
+        SoundKey::Fireball => gen_sweep(0.18, 420.0, 140.0, Wave::Saw, 0.28),
         SoundKey::MenuMove => gen_sweep(0.05, 520.0, 660.0, Wave::Square, 0.18),
         SoundKey::MenuSelect => gen_arpeggio(&[523.25, 783.99], 0.06, 0.22),
         SoundKey::BgmNewJunkCity => gen_bgm_junkyard(),
+        SoundKey::BgmAndyAsteroids => gen_bgm_asteroids(),
+        SoundKey::BgmWhatTheHeck => gen_bgm_hell(),
         SoundKey::BgmBoss => gen_bgm_boss(),
     };
     encode_wav_pcm16(SAMPLE_RATE, &samples)
@@ -392,6 +408,87 @@ fn gen_bgm_boss() -> Vec<i16> {
                 0.0
             };
             out.push(to_i16(bass + lead + kick));
+        }
+    }
+    out
+}
+
+fn gen_bgm_asteroids() -> Vec<i16> {
+    let step_dur = 0.15;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        45, 45, 57, 45, 48, 45, 52, 45, 43, 43, 55, 43, 47, 43, 50, 43, 45, 45, 57, 45, 50, 52, 55,
+        52, 48, 47, 45, 43, 45, 48, 52, 57,
+    ];
+    let lead_notes: [i32; 32] = [
+        69, 72, 76, -1, 79, 76, 72, 69, 67, 71, 74, -1, 79, 74, 71, 67, 69, 72, 76, 81, 79, 76, 74,
+        72, 71, 69, 67, 69, 72, 76, 79, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Square,
+        Wave::Triangle,
+        0.14,
+        0.09,
+    )
+}
+
+fn gen_bgm_hell() -> Vec<i16> {
+    let step_dur = 0.21;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        38, 38, 41, 38, 44, 43, 41, 38, 38, 38, 45, 44, 41, 38, 37, 38, 38, 38, 41, 44, 45, 44, 41,
+        38, 43, 41, 40, 38, 37, 38, 41, 44,
+    ];
+    let lead_notes: [i32; 32] = [
+        62, -1, 65, 68, 69, -1, 68, 65, 62, 65, 69, -1, 68, 65, 64, 61, 62, 65, 68, 74, 73, -1, 69,
+        68, 67, 65, 64, 62, 61, 62, 65, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Saw,
+        Wave::Square,
+        0.13,
+        0.09,
+    )
+}
+
+fn synth_loop(
+    bass_notes: &[i32],
+    lead_notes: &[i32],
+    step_samples: usize,
+    bass_wave: Wave,
+    lead_wave: Wave,
+    bass_amp: f32,
+    lead_amp: f32,
+) -> Vec<i16> {
+    let mut out = Vec::with_capacity(step_samples * bass_notes.len());
+    let mut bass_phase = 0.0_f32;
+    let mut lead_phase = 0.0_f32;
+
+    for step in 0..bass_notes.len() {
+        let bass_hz = midi_to_hz(bass_notes[step]);
+        let lead_midi = lead_notes[step];
+        for i in 0..step_samples {
+            let t = i as f32 / step_samples as f32;
+            bass_phase += bass_hz / SAMPLE_RATE as f32;
+            let bass = osc(bass_phase, bass_wave) * bass_amp * (1.0 - t * 0.45);
+            let lead = if lead_midi >= 0 {
+                lead_phase += midi_to_hz(lead_midi) / SAMPLE_RATE as f32;
+                osc(lead_phase, lead_wave) * lead_amp * (1.0 - t * 0.6)
+            } else {
+                0.0
+            };
+            let hat = if i < 650 {
+                pseudo_noise(i + step * 733) * 0.055 * (1.0 - i as f32 / 650.0)
+            } else {
+                0.0
+            };
+            out.push(to_i16(bass + lead + hat));
         }
     }
     out

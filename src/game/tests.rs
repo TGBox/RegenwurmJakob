@@ -513,7 +513,7 @@ fn test_menu_navigation_and_frame_dt_accumulator() {
     let mut state = GameState::new();
     assert_eq!(state.screen, GameScreen::Title);
 
-    // Navigate to Controls and back.
+    // Navigate to LevelSelect -> Title -> HighScores -> Title -> Controls -> Title.
     state.step(
         0.016,
         &InputState {
@@ -521,6 +521,42 @@ fn test_menu_navigation_and_frame_dt_accumulator() {
             ..Default::default()
         },
     );
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::LevelSelect);
+    state.step(
+        0.016,
+        &InputState {
+            pause_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Title);
+
+    state.menu_cursor = 2;
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::HighScores);
+    state.step(
+        0.016,
+        &InputState {
+            pause_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Title);
+
+    state.menu_cursor = 3;
     state.step(
         0.016,
         &InputState {
@@ -649,4 +685,333 @@ fn test_retro_4_3_updates_camera_view_width() {
     state.display.toggle_retro_4_3();
     state.step_fixed(FIXED_DT, &InputState::default());
     assert_eq!(state.camera.view_size.x, super::constants::RETRO_4_3_WIDTH);
+}
+
+#[test]
+fn test_whip_swing_rope_climb_up_and_down() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let hook = state.level.whip_hooks[0].pos;
+    state.player.pos = Vec2::new(hook.x - 10.0, hook.y + 68.0);
+    state.player.on_ground = false;
+
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            ..Default::default()
+        },
+    );
+    let initial_len = state.player.swing.expect("latched").rope_len;
+    step_seconds(
+        &mut state,
+        0.25,
+        &InputState {
+            up: true,
+            ..Default::default()
+        },
+    );
+    let shorter_len = state.player.swing.expect("still latched").rope_len;
+    assert!(shorter_len < initial_len);
+
+    step_seconds(
+        &mut state,
+        0.35,
+        &InputState {
+            down: true,
+            ..Default::default()
+        },
+    );
+    let longer_len = state.player.swing.expect("still latched").rope_len;
+    assert!(longer_len > shorter_len);
+}
+
+#[test]
+fn test_andy_asteroids_tunnel_boost_plasma_and_finish() {
+    use super::andy_asteroids::{AndyAsteroidsState, TunnelObject, TunnelObstacleKind};
+    let mut race = AndyAsteroidsState::new();
+    let mut events = Vec::new();
+
+    // Tunnel steering stays bounded within 0.85 radius.
+    for _ in 0..120 {
+        race.step(
+            FIXED_DT,
+            &InputState {
+                right: true,
+                down: true,
+                ..Default::default()
+            },
+            &mut events,
+        );
+    }
+    let rad = (race.jim_x * race.jim_x + race.jim_y * race.jim_y).sqrt();
+    assert!(rad <= 0.86);
+
+    // Boost turbo increases speed and emits RocketBoost event.
+    let initial_charges = race.boost_charges;
+    race.step(
+        FIXED_DT,
+        &InputState {
+            jump_pressed: true,
+            ..Default::default()
+        },
+        &mut events,
+    );
+    assert_eq!(race.boost_charges, initial_charges - 1);
+    assert!(race.boost_timer > 0.0);
+    assert!(events.contains(&GameEvent::RocketBoost));
+
+    // Plasma shot shatters asteroid directly ahead.
+    race.objects.clear();
+    race.objects.push(TunnelObject {
+        lane_x: race.jim_x,
+        lane_y: race.jim_y,
+        z: 0.25,
+        radius: 0.2,
+        kind: TunnelObstacleKind::Asteroid,
+        alive: true,
+    });
+    race.shoot_cooldown = 0.0;
+    race.step(
+        FIXED_DT,
+        &InputState {
+            shoot_pressed: true,
+            ..Default::default()
+        },
+        &mut events,
+    );
+    for _ in 0..30 {
+        race.step(FIXED_DT, &InputState::default(), &mut events);
+    }
+    assert!(race.score_gained >= 75);
+
+    // Reaching finish distance awards victory bonus when ahead of Psy-Crow.
+    race.jim_distance = race.finish_distance - 1.0;
+    race.psycrow_distance = 1000.0;
+    race.step(FIXED_DT, &InputState::default(), &mut events);
+    assert!(race.finished);
+    assert!(race.player_won);
+    assert!(events.contains(&GameEvent::RaceFinished));
+}
+
+#[test]
+fn test_what_the_heck_level_snowman_fireballs_and_evil_the_cat() {
+    use super::boss::{BossKind, BossPhase};
+    use super::entities::ProjectileKind;
+    use super::level::{HazardKind, StageId, StageTheme};
+
+    let mut state = GameState::new();
+    state.start_stage(StageId::WhatTheHeck, false);
+    assert_eq!(state.level.theme, StageTheme::Hell);
+    assert_eq!(state.boss.kind, BossKind::EvilTheCat);
+    assert!(state
+        .level
+        .hazards
+        .iter()
+        .any(|h| h.kind == HazardKind::Lava));
+    assert!(state
+        .level
+        .enemies
+        .iter()
+        .any(|e| e.kind == EnemyKind::Snowman));
+    assert!(state
+        .level
+        .enemies
+        .iter()
+        .any(|e| e.kind == EnemyKind::DemonImp));
+
+    // Snowman throws Fireball projectile when Jim approaches on open ground.
+    let sm_pos = state
+        .level
+        .enemies
+        .iter()
+        .find(|e| e.kind == EnemyKind::Snowman)
+        .expect("snowman exists")
+        .pos;
+    state.player.pos = Vec2::new(sm_pos.x + 130.0, sm_pos.y);
+    state.player.invuln_timer = 10.0;
+    step_seconds(&mut state, 1.2, &InputState::default());
+    assert!(
+        state
+            .projectiles
+            .iter()
+            .any(|p| p.kind == ProjectileKind::Fireball),
+        "Snowman should throw Fireballs at Jim"
+    );
+
+    // Evil the Cat boss phases and defeat transition.
+    state.projectiles.clear();
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 40.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.boss.active);
+    assert!(!state.boss.take_damage(55));
+    assert_eq!(state.boss.phase, BossPhase::Phase2);
+    assert!(!state.boss.take_damage(35));
+    assert_eq!(state.boss.phase, BossPhase::Phase3);
+    assert!(state.boss.take_damage(35));
+    assert_eq!(state.boss.phase, BossPhase::Defeated);
+}
+
+#[test]
+fn test_campaign_progression_through_all_three_stages_and_save_record() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_new_game();
+    assert_eq!(state.current_stage, StageId::NewJunkCity);
+    assert!(state.campaign_mode);
+
+    // Simulate clearing New Junk City -> advance into Andy Asteroids!
+    state.score = 4500;
+    state.screen = GameScreen::LevelClear;
+    state.menu_cursor = 0;
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::AndyAsteroids);
+    assert_eq!(state.current_stage, StageId::AndyAsteroids);
+    assert_eq!(state.campaign_score, 4500);
+
+    // Finish Andy Asteroids -> LevelClear -> advance into What the Heck?
+    state.andy_race.jim_distance = state.andy_race.finish_distance - 1.0;
+    state.andy_race.psycrow_distance = 500.0;
+    state.step(0.02, &InputState::default());
+    assert_eq!(state.screen, GameScreen::LevelClear);
+    assert_eq!(state.player.lives, 4);
+
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Playing);
+    assert_eq!(state.current_stage, StageId::WhatTheHeck);
+    assert_eq!(state.player.lives, 4);
+}
+
+#[test]
+fn test_input_merge_and_debug_toggle() {
+    let mut kb = InputState {
+        left: true,
+        ..Default::default()
+    };
+    let pad = InputState {
+        jump_pressed: true,
+        jump_held: true,
+        whip_pressed: true,
+        ..Default::default()
+    };
+    kb.merge(&pad);
+    assert!(kb.left);
+    assert!(kb.jump_pressed);
+    assert!(kb.jump_held);
+    assert!(kb.whip_pressed);
+
+    let mut state = GameState::new();
+    assert!(state.display.toggle_debug_overlay());
+    assert!(state.display.debug_overlay);
+    assert!(!state.display.toggle_debug_overlay());
+}
+
+#[test]
+fn test_andy_asteroids_boost_shield_pickups_and_asteroid_stun() {
+    use super::andy_asteroids::{AndyAsteroidsState, TunnelObject, TunnelObstacleKind};
+    let mut race = AndyAsteroidsState::new();
+    let mut events = Vec::new();
+
+    // Collect BoostSphere & ShieldOrb.
+    race.objects.push(TunnelObject {
+        lane_x: race.jim_x,
+        lane_y: race.jim_y,
+        z: 0.05,
+        radius: 0.2,
+        kind: TunnelObstacleKind::BoostSphere,
+        alive: true,
+    });
+    race.objects.push(TunnelObject {
+        lane_x: race.jim_x,
+        lane_y: race.jim_y,
+        z: 0.05,
+        radius: 0.2,
+        kind: TunnelObstacleKind::ShieldOrb,
+        alive: true,
+    });
+    let base_charges = race.boost_charges;
+    let base_shield = race.shield_hp;
+    race.step(FIXED_DT, &InputState::default(), &mut events);
+    assert_eq!(race.boost_charges, base_charges + 1);
+    assert_eq!(race.shield_hp, base_shield + 1);
+    assert!(race.score_gained >= 350);
+
+    // Colliding with Asteroid triggers stun & reduces shield.
+    race.objects.push(TunnelObject {
+        lane_x: race.jim_x,
+        lane_y: race.jim_y,
+        z: 0.05,
+        radius: 0.2,
+        kind: TunnelObstacleKind::Asteroid,
+        alive: true,
+    });
+    race.step(FIXED_DT, &InputState::default(), &mut events);
+    assert!(race.hit_stun_timer > 0.0);
+    assert_eq!(race.shield_hp, base_shield);
+    assert!(events.contains(&GameEvent::PlayerHurt));
+}
+
+#[test]
+fn test_evil_the_cat_flame_dash_and_campaign_clear() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.campaign_score = 8000;
+    state.start_stage(StageId::WhatTheHeck, true);
+
+    // Trigger Evil the Cat into Phase 2 and step until projectiles spawn.
+    state.player.pos = Vec2::new(
+        state.level.boss_trigger_x + 40.0,
+        state.boss.floor_y - PLAYER_HEIGHT,
+    );
+    state.player.invuln_timer = 12.0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(!state.boss.take_damage(55));
+    step_seconds(&mut state, 2.8, &InputState::default());
+    assert!(!state.projectiles.is_empty());
+
+    // Defeat Evil the Cat in campaign mode -> transitions to CampaignClear & saves record.
+    state.score = 3500;
+    state.boss.take_damage(100);
+    step_seconds(&mut state, 4.8, &InputState::default());
+    assert_eq!(state.screen, GameScreen::CampaignClear);
+    assert_eq!(state.campaign_score, 11500);
+    assert!(state.save_dirty);
+    assert!(state.save_data.completed_stages[2]);
+}
+
+#[test]
+fn test_level_select_launches_chosen_stage() {
+    use super::level::StageId;
+
+    let mut state = GameState::new();
+    state.screen = GameScreen::LevelSelect;
+    state.menu_cursor = 2; // What the Heck?
+    state.step(
+        0.016,
+        &InputState {
+            confirm_pressed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.screen, GameScreen::Playing);
+    assert_eq!(state.current_stage, StageId::WhatTheHeck);
+    assert!(!state.campaign_mode);
 }

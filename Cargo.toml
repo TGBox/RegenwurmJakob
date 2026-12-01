@@ -1,6 +1,6 @@
 [package]
 name = "RegenwurmJakob"
-version = "0.2.0"
+version = "0.3.1"
 edition = "2021"
 description = "A Rust based adaptation of Earthworm Jim."
 authors = ["Daniel Rösch <daniel.roesch91@gmail.com>"]
@@ -8,6 +8,7 @@ license = "MIT"
 
 [dependencies]
 anyhow = "1"
+gilrs = "0.11"
 macroquad = { version = "0.4", features = ["audio"] }
 thiserror = "2"
 

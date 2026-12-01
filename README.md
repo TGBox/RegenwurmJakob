@@ -1,36 +1,34 @@
 # RegenwurmJakob
 
-Ein spielbarer **1:1-MVP-Nachbau von SNES *Earthworm Jim* — Level 1 (*New Junk City*)** in Rust mit **Macroquad**.
+Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad** und **Gilrs** — mit **Level 1 (*New Junk City*)**, dem Zwischenlevel ***Andy Asteroids!*** und **Level 2 (*What the Heck?*)**.
 
-## Features (Level 1: *New Junk City*)
+## Features
 
-- **Originalgetreue Kernmechaniken:**
-  - Präzise Platformer-Physik (`120 Hz` Fixed-Timestep) mit Coyote Time, Jump Buffering, variabler Sprunghöhe und Durchfallen durch einseitige Stahlträger
-  - **Helikopter-Kopf:** Sprungtaste in der Luft gedrückt halten, um kontrolliert zu schweben
-  - **8-Wege-Plasma-Blaster** mit automatischer Munitions-Regeneration bis 100 sowie **Mega-Plasma**
-  - **Kopf-Peitsche:** Nahkampfhieb, Projektil-Abwehr, Seilzug-Auslöser und **Pendelschwung** an Kranhaken
-  - **Reifenstapel-Sprünge** (inkl. Super-Bounce), **Schrottpressen**, **fahrende Kran-Plattformen** und Gefahrenzonen (Stromschrott & Giftöl)
-  - **Kuh-&-Kühlschrank-Katapult:** Seilzug peitschen/beschießen und die Kuh in den Orbit befördern — inklusive legendärem Finale nach dem Bosskampf!
-  - **Gegner & Endboss:** Psycho-Krähen, Schrottplatz-Wachhunde, rollende Reifen sowie **3-Phasen-Bosskampf gegen Chuck**
-- **Präsentation & Komfort:**
-  - Fenstermodus (skalierbar, Standard `1280×720`) & Vollbild (`F11`)
-  - Retro-4:3-Modus (`F10`), optionale CRT-Scanlines (`F9`) und Stummschaltung (`M`)
-  - Deutsche Menüs, deutsches HUD und eigene 8×8-Pixel-Schrift mit Umlauten (`Ä Ö Ü ä ö ü ß`)
-  - Sofort spielbar dank prozeduraler 16-Bit-Pixel-Art & synthetisierter Retro-SFX/Musik — oder mit eigenen lokalen SNES-Spritesheets & Audiodateien in `assets/` (siehe [`assets/README.md`](assets/README.md))
+- **3-Stage-Kampagne & Level-Auswahl:**
+  - **Level 1 (*New Junk City*):** Schrottplatz in 5 Zonen mit Reifenstapeln, Kranhaken-Pendelschwüngen (inkl. Seilklettern), Stromschrott & Giftöl, Schrottpressen, Kuh-&-Kühlschrank-Katapult, Psycho-Krähen, Wachhunden und dem 3-Phasen-Endboss *Chuck* samt Kuh-Orbit-Finale.
+  - **Bonus-Zwischenlevel (*Andy Asteroids!*):** Pseudo-3D-Wurmloch-Rennen auf dem Pocket-Rocket gegen *Psy-Crow* mit Raketen-Turbo, Schild- & Boost-Sphären sowie zerstörbaren Asteroiden.
+  - **Level 2 (*What the Heck?*):** 5 Höllen- & Bürokratie-Zonen mit Lava-Gruben, Feuerball-werfenden Schneemännern, Dämonen-Imps, Höllen-Glocken-Katapult und dem 3-Phasen-Bosskampf gegen *Evil the Cat*.
+- **Originalgetreue Steuerung (Tastatur & Gamepad):**
+  - `120 Hz` Fixed-Timestep-Physik mit Coyote Time, Jump Buffering, variabler Sprunghöhe, Helikopter-Kopf, 8-Wege-Plasma-Blaster, Mega-Plasma und Kopf-Peitsche.
+  - Vollständige **Gamepad-Unterstützung** (`gilrs`) mit Analog-Stick-Deadzone, D-Pad und Face-Buttons.
+- **Bestenliste, Komfort & Assets:**
+  - Persistente Top-5-**Bestenliste** sowie Rekord-Punkte & Bestzeiten pro Level (`save_data.cfg`, atomar gespeichert).
+  - Fenstermodus (`1280×720`) & Vollbild (`F11`), Retro-4:3-Modus (`F10`), CRT-Scanlines (`F9`), Debug- & Atlas-Inspektor (`F8`) und Stummschaltung (`M`).
+  - Sofort spielbar dank prozeduraler 16-Bit-Pixel-Art & synthetisierter Retro-SFX/BGM — oder mit eigenen lokalen SNES-Spritesheets (`atlas.cfg` inkl. `grid(...)`-Slicing) & Audiodateien in `assets/` (siehe [`assets/README.md`](assets/README.md)).
 
 ## Steuerung
 
-| Aktion | Tasten |
-| --- | --- |
-| Laufen / 8-Wege-Zielen | `W A S D` oder `Pfeiltasten` |
-| Ducken / Durchfallen | `S` / `Pfeil runter` (+ `Sprung`) |
-| Springen / Helikopter-Kopf | `Leertaste`, `Z`, `Y` oder `K` |
-| Plasma-Blaster | `X`, `J` oder `Strg` |
-| Mega-Plasma | `U`, `V` oder `Umschalt (Shift)` |
-| Kopf-Peitsche & Haken-Schwung | `E`, `C` oder `L` |
-| Pause / Zurück | `ESC` oder `P` |
-| Schnell-Neustart | `R` |
-| Vollbild / 4:3 / CRT / Stumm | `F11` / `F10` / `F9` / `M` |
+| Aktion | Tastatur | Gamepad |
+| --- | --- | --- |
+| Laufen / Zielen / Seil klettern | `W A S D` oder `Pfeiltasten` | Linker Stick / D-Pad |
+| Ducken / Durchfallen | `S` / `Pfeil runter` (+ `Sprung`) | Stick / D-Pad runter |
+| Springen / Helikopter-Kopf / Turbo | `Leertaste`, `Z`, `Y` oder `K` | `South` (`A` / `×`) |
+| Plasma-Blaster | `X`, `J` oder `Strg` | `West` (`X` / `□`) oder `RT` |
+| Mega-Plasma | `U`, `V` oder `Umschalt (Shift)` | `North` (`Y` / `△`) oder `RB` |
+| Kopf-Peitsche & Haken-Schwung | `E`, `C` oder `L` | `East` (`B` / `○`) |
+| Pause / Zurück | `ESC` oder `P` | `Start` |
+| Schnell-Neustart | `R` | `Select` |
+| Vollbild / 4:3 / CRT / Debug / Stumm | `F11` / `F10` / `F9` / `F8` / `M` | — |
 
 ## Schnellstart
 
@@ -56,25 +54,29 @@ cargo build --release
 ```text
 RegenwurmJakob/
 ├── assets/
-│   ├── audio/              # Optionale lokale SFX/BGM (.wav / .ogg)
-│   ├── fonts/              # Optionale lokale Schriftart
-│   ├── sprites/            # Optionale SNES-Spritesheets + atlas.cfg
-│   └── README.md           # Anleitung zum Einbinden lokaler Assets
+│   ├── audio/                # Optionale lokale SFX/BGM (.wav / .ogg)
+│   ├── fonts/                # Optionale lokale Schriftart
+│   ├── sprites/              # Optionale SNES-Spritesheets + atlas.cfg
+│   └── README.md             # Anleitung zum Einbinden lokaler Assets
 ├── src/
-│   ├── game/               # Engine-unabhängige Spiellogik & Headless-Tests
-│   │   ├── boss.rs         # Boss Chuck (3 Phasen) & Kuh-Orbit-Finale
-│   │   ├── camera.rs       # Look-Ahead-Kamera & Screen-Shake
-│   │   ├── constants.rs    # Physik-, Kampf- & UI-Konstanten
-│   │   ├── effects.rs      # Partikel, Hit-Stop & schwebende Texte
-│   │   ├── entities.rs     # Gegner, Pickups, Kuh-Katapult, Pressen, Haken
-│   │   ├── level.rs        # Level-1-Aufbau (5 Zonen in New Junk City)
-│   │   ├── math.rs         # Vec2, Rect & Hilfsfunktionen
-│   │   ├── player.rs       # Spielerzustand, 8-Wege-Zielen & Peitsche
-│   │   ├── tests.rs        # Deterministische Unit-Tests
-│   │   └── mod.rs          # Fixed-Timestep-Simulation & Kollisionen
-│   ├── assets/             # Atlas-Parser, 16-Bit-Fallbacks & Retro-Synth-Audio
-│   ├── render/             # Parallax-Weltrenderer, CRT-Filter & deutsches HUD
-│   └── main.rs             # Macroquad-Fenster, Input & Game-Loop
+│   ├── game/                 # Engine-unabhängige Spiellogik & Headless-Tests
+│   │   ├── andy_asteroids.rs # Pseudo-3D-Tunnelrennen gegen Psy-Crow
+│   │   ├── boss.rs           # Boss-KI (Chuck & Evil the Cat) + Kuh-Finale
+│   │   ├── camera.rs         # Look-Ahead-Kamera & Screen-Shake
+│   │   ├── constants.rs      # Physik-, Kampf- & UI-Konstanten
+│   │   ├── effects.rs        # Partikel, Hit-Stop & schwebende Texte
+│   │   ├── entities.rs       # Gegner, Pickups, Kuh-Katapult, Pressen, Haken
+│   │   ├── level.rs          # Level-Aufbau (New Junk City & What the Heck?)
+│   │   ├── math.rs           # Vec2, Rect & Hilfsfunktionen
+│   │   ├── player.rs         # Spielerzustand, 8-Wege-Zielen & Peitsche
+│   │   ├── save.rs           # Top-5-Bestenliste & Level-Rekorde
+│   │   ├── tests.rs          # Deterministische Unit-Tests
+│   │   └── mod.rs            # Kampagnen-Steuerung & 120-Hz-Simulation
+│   ├── assets/               # Atlas-Parser (Rect & Grid), 16-Bit-Art & Synth-Audio
+│   ├── render/               # Welt-/Tunnel-Renderer, Debug-Overlay & deutsches HUD
+│   ├── gamepad.rs            # Cross-Platform-Gamepad-Treiber (gilrs)
+│   ├── save_io.rs            # Atomare Speicherung von save_data.cfg
+│   └── main.rs               # Macroquad-Fenster, Input & Game-Loop
 ├── Cargo.toml
 └── README.md
 ```

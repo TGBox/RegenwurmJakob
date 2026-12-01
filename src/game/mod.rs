@@ -1,5 +1,6 @@
 //! Engine-independent game state, fixed-timestep simulation loop, physics, combat, and AI.
 
+pub mod andy_asteroids;
 pub mod boss;
 pub mod camera;
 pub mod constants;
@@ -8,10 +9,12 @@ pub mod entities;
 pub mod level;
 pub mod math;
 pub mod player;
+pub mod save;
 
 #[cfg(test)]
 mod tests;
 
+use andy_asteroids::AndyAsteroidsState;
 use boss::{BossPhase, BossStepSignal, ChuckBoss, CowOrbitFinale};
 use camera::GameCamera;
 use constants::{
@@ -20,24 +23,29 @@ use constants::{
     JUMP_BUFFER_TIME, JUMP_VELOCITY, MAX_FALL_SPEED, MAX_FRAME_DT, MAX_SUPER_HEALTH, MEGA_COOLDOWN,
     MEGA_DAMAGE, MEGA_SPEED, PLASMA_COOLDOWN, PLASMA_DAMAGE, PLASMA_MAX, PLASMA_REGEN_CAP,
     PLASMA_REGEN_PER_SEC, PLASMA_SPEED, PLAYER_CROUCH_SPEED_MULT, PLAYER_HEIGHT, PLAYER_RUN_SPEED,
-    PLAYER_WIDTH, RETRO_4_3_WIDTH, RISE_GRAVITY, TIRE_BOUNCE_VEL, TIRE_SUPER_BOUNCE_VEL,
-    UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY, VARIABLE_JUMP_CUT, VIRTUAL_WIDTH, WHIP_COOLDOWN,
-    WHIP_DAMAGE, WHIP_DURATION, WHIP_SWING_COOLDOWN, WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY,
-    WHIP_SWING_LATCH_RADIUS, WHIP_SWING_PUMP,
+    PLAYER_WIDTH, RETRO_4_3_WIDTH, RISE_GRAVITY, START_LIVES, TIRE_BOUNCE_VEL,
+    TIRE_SUPER_BOUNCE_VEL, UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY, VARIABLE_JUMP_CUT,
+    VIRTUAL_WIDTH, WHIP_COOLDOWN, WHIP_DAMAGE, WHIP_DURATION, WHIP_SWING_COOLDOWN,
+    WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY, WHIP_SWING_LATCH_RADIUS, WHIP_SWING_PUMP,
 };
 use effects::{EffectsState, ParticleKind};
 use entities::{EnemyKind, PickupKind, Projectile, ProjectileKind};
-use level::{LevelData, PlatformKind};
+use level::{LevelData, PlatformKind, StageId};
 use math::{approach, Rect, Vec2};
 use player::{Facing, Player, WhipSwing};
+use save::SaveData;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameScreen {
     Title,
+    LevelSelect,
+    HighScores,
     Controls,
     Playing,
+    AndyAsteroids,
     Paused,
     LevelClear,
+    CampaignClear,
     GameOver,
 }
 
@@ -62,6 +70,9 @@ pub enum GameEvent {
     BossHit,
     BossDefeated,
     CowOrbitLanded,
+    RocketBoost,
+    FireballFired,
+    RaceFinished,
     MenuMove,
     MenuSelect,
 }
@@ -72,6 +83,7 @@ pub struct DisplaySettings {
     pub retro_4_3: bool,
     pub crt_scanlines: bool,
     pub muted: bool,
+    pub debug_overlay: bool,
 }
 
 impl DisplaySettings {
@@ -93,6 +105,11 @@ impl DisplaySettings {
     pub fn toggle_muted(&mut self) -> bool {
         self.muted = !self.muted;
         self.muted
+    }
+
+    pub fn toggle_debug_overlay(&mut self) -> bool {
+        self.debug_overlay = !self.debug_overlay;
+        self.debug_overlay
     }
 }
 
@@ -117,6 +134,17 @@ pub struct InputState {
 }
 
 impl InputState {
+    /// Combines another input source (e.g. Gamepad) into this frame's input state.
+    pub fn merge(&mut self, other: &Self) {
+        self.left |= other.left;
+        self.right |= other.right;
+        self.up |= other.up;
+        self.down |= other.down;
+        self.jump_held |= other.jump_held;
+        self.shoot_held |= other.shoot_held;
+        self.merge_latched(other);
+    }
+
     fn merge_latched(&mut self, other: &Self) {
         self.up_pressed |= other.up_pressed;
         self.down_pressed |= other.down_pressed;
@@ -148,20 +176,28 @@ impl InputState {
 pub struct GameState {
     pub screen: GameScreen,
     pub display: DisplaySettings,
+    pub current_stage: StageId,
+    pub campaign_mode: bool,
     pub level: LevelData,
     pub player: Player,
     pub boss: ChuckBoss,
     pub cow_finale: CowOrbitFinale,
+    pub andy_race: AndyAsteroidsState,
     pub camera: GameCamera,
     pub effects: EffectsState,
     pub projectiles: Vec<Projectile>,
     pub events: Vec<GameEvent>,
+    pub save_data: SaveData,
+    pub save_dirty: bool,
+    pub gamepad_name: Option<String>,
     pub score: u32,
+    pub campaign_score: u32,
     pub elapsed_time: f32,
     pub enemies_defeated: u32,
     pub cow_launched: bool,
     pub current_checkpoint: Vec2,
     pub boss_arena_locked: bool,
+    pub paused_from_asteroids: bool,
     pub menu_cursor: usize,
     pub should_exit: bool,
     pub request_fullscreen_toggle: bool,
@@ -181,20 +217,28 @@ impl GameState {
         Self {
             screen: GameScreen::Title,
             display: DisplaySettings::default(),
+            current_stage: StageId::NewJunkCity,
+            campaign_mode: true,
             level,
             player,
             boss,
             cow_finale: CowOrbitFinale::new(),
+            andy_race: AndyAsteroidsState::new(),
             camera,
             effects: EffectsState::new(),
             projectiles: Vec::new(),
             events: Vec::new(),
+            save_data: SaveData::default(),
+            save_dirty: false,
+            gamepad_name: None,
             score: 0,
+            campaign_score: 0,
             elapsed_time: 0.0,
             enemies_defeated: 0,
             cow_launched: false,
             current_checkpoint,
             boss_arena_locked: false,
+            paused_from_asteroids: false,
             menu_cursor: 0,
             should_exit: false,
             request_fullscreen_toggle: false,
@@ -205,30 +249,66 @@ impl GameState {
         }
     }
 
-    /// Resets New Junk City and begins active gameplay.
+    /// Starts the full 3-stage campaign from Level 1 (New Junk City).
     pub fn start_new_game(&mut self) {
-        self.reset_level();
-        self.screen = GameScreen::Playing;
+        self.campaign_mode = true;
+        self.campaign_score = 0;
+        self.start_stage(StageId::NewJunkCity, false);
     }
 
-    pub fn reset_level(&mut self) {
-        self.level = LevelData::build_new_junk_city();
-        self.player = Player::new(self.level.player_spawn);
-        self.boss = self.level.initial_boss.clone();
-        self.cow_finale = CowOrbitFinale::new();
-        self.camera = GameCamera::new(self.player.center());
-        self.effects = EffectsState::new();
-        self.projectiles.clear();
-        self.score = 0;
-        self.elapsed_time = 0.0;
-        self.enemies_defeated = 0;
-        self.cow_launched = false;
-        self.current_checkpoint = self.level.player_spawn;
-        self.boss_arena_locked = false;
-        self.menu_cursor = 0;
+    /// Loads a specific stage; when `carry_campaign` is true, keeps remaining player lives & score.
+    pub fn start_stage(&mut self, stage: StageId, carry_campaign: bool) {
+        let prev_lives = if carry_campaign {
+            self.player.lives.max(1)
+        } else {
+            START_LIVES
+        };
+        let prev_mega = if carry_campaign {
+            self.player.mega_ammo
+        } else {
+            3
+        };
+
+        self.current_stage = stage;
+        self.paused_from_asteroids = false;
         self.accumulator = 0.0;
         self.latched_input = InputState::default();
         self.heli_sfx_timer = 0.0;
+        self.menu_cursor = 0;
+        self.elapsed_time = 0.0;
+        self.score = 0;
+        self.enemies_defeated = 0;
+        self.cow_launched = false;
+
+        match stage {
+            StageId::NewJunkCity | StageId::WhatTheHeck => {
+                self.level = match stage {
+                    StageId::NewJunkCity => LevelData::build_new_junk_city(),
+                    StageId::WhatTheHeck => LevelData::build_what_the_heck(),
+                    StageId::AndyAsteroids => unreachable!(),
+                };
+                self.player = Player::new(self.level.player_spawn);
+                self.player.lives = prev_lives;
+                self.player.mega_ammo = prev_mega;
+                self.boss = self.level.initial_boss.clone();
+                self.cow_finale = CowOrbitFinale::new();
+                self.camera = GameCamera::new(self.player.center());
+                self.effects = EffectsState::new();
+                self.projectiles.clear();
+                self.current_checkpoint = self.level.player_spawn;
+                self.boss_arena_locked = false;
+                self.screen = GameScreen::Playing;
+            }
+            StageId::AndyAsteroids => {
+                self.player.lives = prev_lives;
+                self.andy_race = AndyAsteroidsState::new();
+                self.screen = GameScreen::AndyAsteroids;
+            }
+        }
+    }
+
+    pub fn reset_level(&mut self) {
+        self.start_stage(self.current_stage, false);
     }
 
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
@@ -250,24 +330,81 @@ impl GameState {
         }
     }
 
+    fn record_run(&mut self, cleared: bool) {
+        let total = if self.campaign_mode {
+            self.campaign_score + self.score
+        } else {
+            self.score
+        };
+        self.save_data.record_run(
+            self.current_stage.index(),
+            total,
+            self.elapsed_time,
+            self.cow_launched,
+            cleared,
+        );
+        self.save_dirty = true;
+    }
+
     /// Advances menus or fixed-timestep gameplay using `dt` in seconds.
     pub fn step(&mut self, dt: f32, input: &InputState) {
         let clamped_dt = dt.clamp(0.0, MAX_FRAME_DT);
 
         match self.screen {
             GameScreen::Title => self.step_title_menu(input),
+            GameScreen::LevelSelect => self.step_level_select(input),
+            GameScreen::HighScores => self.step_high_scores(input),
             GameScreen::Controls => self.step_controls_screen(input),
             GameScreen::Paused => self.step_pause_menu(input),
-            GameScreen::GameOver | GameScreen::LevelClear => self.step_end_screen(input),
-            GameScreen::Playing => {
+            GameScreen::GameOver | GameScreen::LevelClear | GameScreen::CampaignClear => {
+                self.step_end_screen(input)
+            }
+            GameScreen::AndyAsteroids => {
+                self.sim_time += clamped_dt;
                 if input.pause_pressed {
+                    self.paused_from_asteroids = true;
                     self.screen = GameScreen::Paused;
                     self.menu_cursor = 0;
                     self.events.push(GameEvent::MenuSelect);
                     return;
                 }
                 if input.restart_pressed {
-                    self.start_new_game();
+                    self.start_stage(StageId::AndyAsteroids, false);
+                    self.events.push(GameEvent::MenuSelect);
+                    return;
+                }
+
+                self.latched_input.merge_latched(input);
+                self.accumulator += clamped_dt;
+                while self.accumulator >= FIXED_DT {
+                    let mut step_input = *input;
+                    step_input.merge_latched(&self.latched_input);
+                    self.latched_input.consume_edges();
+                    self.elapsed_time += FIXED_DT;
+                    self.andy_race.step(FIXED_DT, &step_input, &mut self.events);
+                    self.score = self.andy_race.score_gained;
+                    self.accumulator -= FIXED_DT;
+                    if self.andy_race.finished {
+                        if self.andy_race.player_won {
+                            self.player.lives += 1;
+                        }
+                        self.record_run(self.andy_race.player_won);
+                        self.screen = GameScreen::LevelClear;
+                        self.menu_cursor = 0;
+                        break;
+                    }
+                }
+            }
+            GameScreen::Playing => {
+                if input.pause_pressed {
+                    self.paused_from_asteroids = false;
+                    self.screen = GameScreen::Paused;
+                    self.menu_cursor = 0;
+                    self.events.push(GameEvent::MenuSelect);
+                    return;
+                }
+                if input.restart_pressed {
+                    self.reset_level();
                     self.events.push(GameEvent::MenuSelect);
                     return;
                 }
@@ -290,7 +427,7 @@ impl GameState {
     }
 
     fn step_title_menu(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 4;
+        const ITEM_COUNT: usize = 6;
         if input.up_pressed {
             self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
             self.events.push(GameEvent::MenuMove);
@@ -307,24 +444,75 @@ impl GameState {
             self.events.push(GameEvent::MenuSelect);
             match self.menu_cursor {
                 0 => self.start_new_game(),
-                1 => self.screen = GameScreen::Controls,
-                2 => self.request_fullscreen_toggle = true,
+                1 => {
+                    self.screen = GameScreen::LevelSelect;
+                    self.menu_cursor = 0;
+                }
+                2 => {
+                    self.screen = GameScreen::HighScores;
+                    self.menu_cursor = 0;
+                }
+                3 => self.screen = GameScreen::Controls,
+                4 => self.request_fullscreen_toggle = true,
                 _ => self.should_exit = true,
             }
+        }
+    }
+
+    fn step_level_select(&mut self, input: &InputState) {
+        const ITEM_COUNT: usize = 4; // 3 stages + Back
+        if input.up_pressed {
+            self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
+            self.events.push(GameEvent::MenuMove);
+        }
+        if input.down_pressed {
+            self.menu_cursor = (self.menu_cursor + 1) % ITEM_COUNT;
+            self.events.push(GameEvent::MenuMove);
+        }
+        if input.pause_pressed {
+            self.screen = GameScreen::Title;
+            self.menu_cursor = 1;
+            self.events.push(GameEvent::MenuSelect);
+            return;
+        }
+        if input.confirm_pressed {
+            self.events.push(GameEvent::MenuSelect);
+            if self.menu_cursor < 3 {
+                self.campaign_mode = false;
+                self.campaign_score = 0;
+                self.start_stage(StageId::ALL[self.menu_cursor], false);
+            } else {
+                self.screen = GameScreen::Title;
+                self.menu_cursor = 1;
+            }
+        }
+    }
+
+    fn step_high_scores(&mut self, input: &InputState) {
+        if input.pause_pressed || input.confirm_pressed {
+            self.screen = GameScreen::Title;
+            self.menu_cursor = 2;
+            self.events.push(GameEvent::MenuSelect);
         }
     }
 
     fn step_controls_screen(&mut self, input: &InputState) {
         if input.pause_pressed || input.confirm_pressed {
             self.screen = GameScreen::Title;
+            self.menu_cursor = 3;
             self.events.push(GameEvent::MenuSelect);
         }
     }
 
     fn step_pause_menu(&mut self, input: &InputState) {
         const ITEM_COUNT: usize = 5;
+        let resume_screen = if self.paused_from_asteroids {
+            GameScreen::AndyAsteroids
+        } else {
+            GameScreen::Playing
+        };
         if input.pause_pressed {
-            self.screen = GameScreen::Playing;
+            self.screen = resume_screen;
             self.events.push(GameEvent::MenuSelect);
             return;
         }
@@ -339,8 +527,8 @@ impl GameState {
         if input.confirm_pressed {
             self.events.push(GameEvent::MenuSelect);
             match self.menu_cursor {
-                0 => self.screen = GameScreen::Playing,
-                1 => self.start_new_game(),
+                0 => self.screen = resume_screen,
+                1 => self.reset_level(),
                 2 => self.request_fullscreen_toggle = true,
                 3 => {
                     self.display.toggle_muted();
@@ -360,14 +548,25 @@ impl GameState {
             self.events.push(GameEvent::MenuMove);
         }
         if input.restart_pressed {
-            self.start_new_game();
+            self.reset_level();
             self.events.push(GameEvent::MenuSelect);
             return;
         }
         if input.confirm_pressed {
             self.events.push(GameEvent::MenuSelect);
             if self.menu_cursor == 0 {
-                self.start_new_game();
+                match self.screen {
+                    GameScreen::LevelClear if self.campaign_mode => {
+                        if let Some(next_stage) = self.current_stage.next() {
+                            self.campaign_score += self.score;
+                            self.start_stage(next_stage, true);
+                        } else {
+                            self.start_new_game();
+                        }
+                    }
+                    GameScreen::CampaignClear => self.start_new_game(),
+                    _ => self.reset_level(),
+                }
             } else {
                 self.screen = GameScreen::Title;
                 self.menu_cursor = 0;
@@ -516,7 +715,7 @@ impl GameState {
 
         // Movement: either Whip-Swing Pendulum OR standard Platformer Physics.
         if self.player.swing.is_some() {
-            self.update_whip_swing_physics(dt, move_x, input);
+            self.update_whip_swing_physics(dt, move_x, move_y, input);
         } else {
             self.update_platformer_physics(dt, move_x, move_y, input);
         }
@@ -580,13 +779,17 @@ impl GameState {
         }
     }
 
-    fn update_whip_swing_physics(&mut self, dt: f32, move_x: i8, input: &InputState) {
+    fn update_whip_swing_physics(&mut self, dt: f32, move_x: i8, move_y: i8, input: &InputState) {
         if input.jump_pressed {
             self.release_whip_swing(true);
             return;
         }
         if let Some(mut swing) = self.player.swing {
             let hook_pos = self.level.whip_hooks[swing.hook_index].pos;
+            // Up/Down climbs up or lowers down the whip rope!
+            if move_y != 0 {
+                swing.rope_len = (swing.rope_len + (move_y as f32) * 85.0 * dt).clamp(38.0, 100.0);
+            }
             let angular_acc = -(WHIP_SWING_GRAVITY / swing.rope_len) * swing.angle.sin()
                 + (move_x as f32) * WHIP_SWING_PUMP;
             swing.angular_vel = (swing.angular_vel + angular_acc * dt) * WHIP_SWING_DAMPING;
@@ -1219,6 +1422,8 @@ impl GameState {
         let player_center = self.player.center();
         let player_box = self.player.hitbox();
         let mut contact_damage_dir = None;
+        let mut new_projectiles: Vec<Projectile> = Vec::new();
+        let mut fired_fireball = false;
 
         for enemy in &mut self.level.enemies {
             if !enemy.alive {
@@ -1231,15 +1436,20 @@ impl GameState {
             enemy.attack_cooldown = (enemy.attack_cooldown - dt).max(0.0);
 
             match enemy.kind {
-                EnemyKind::PsychoCrow => {
+                EnemyKind::PsychoCrow | EnemyKind::DemonImp => {
                     let dist = enemy.center().distance(player_center);
-                    if dist < 240.0 && enemy.attack_cooldown <= 0.0 {
+                    let swoop_speed = if enemy.kind == EnemyKind::DemonImp {
+                        185.0
+                    } else {
+                        165.0
+                    };
+                    if dist < 245.0 && enemy.attack_cooldown <= 0.0 {
                         enemy.aggro = true;
                     }
                     if enemy.aggro {
                         let target = Vec2::new(player_center.x, player_center.y - 18.0);
                         let dir = (target - enemy.center()).normalized_or_zero();
-                        enemy.vel = dir * 165.0;
+                        enemy.vel = dir * swoop_speed;
                         enemy.pos += enemy.vel * dt;
                         enemy.facing = if enemy.vel.x >= 0.0 {
                             Facing::Right
@@ -1248,11 +1458,10 @@ impl GameState {
                         };
                         if dist < 52.0 || enemy.state_timer > 2.2 {
                             enemy.aggro = false;
-                            enemy.attack_cooldown = 1.6;
+                            enemy.attack_cooldown = 1.5;
                             enemy.state_timer = 0.0;
                         }
                     } else {
-                        // Patrol horizontally with sinusoidal flap bob back toward home elevation.
                         if enemy.pos.x <= enemy.patrol_min_x {
                             enemy.vel.x = 75.0;
                         } else if enemy.pos.x >= enemy.patrol_max_x {
@@ -1307,6 +1516,38 @@ impl GameState {
                         Facing::Left
                     };
                 }
+                EnemyKind::Snowman => {
+                    if enemy.pos.x <= enemy.patrol_min_x {
+                        enemy.vel.x = 35.0;
+                    } else if enemy.pos.x >= enemy.patrol_max_x {
+                        enemy.vel.x = -35.0;
+                    }
+                    enemy.pos.x = (enemy.pos.x + enemy.vel.x * dt)
+                        .clamp(enemy.patrol_min_x, enemy.patrol_max_x);
+                    enemy.facing = if player_center.x >= enemy.center().x {
+                        Facing::Right
+                    } else {
+                        Facing::Left
+                    };
+                    if enemy.center().distance(player_center) < 340.0
+                        && enemy.attack_cooldown <= 0.0
+                    {
+                        enemy.attack_cooldown = 1.9;
+                        let dir_sign = enemy.facing.sign();
+                        new_projectiles.push(Projectile {
+                            pos: Vec2::new(enemy.center().x + dir_sign * 14.0, enemy.pos.y + 14.0),
+                            vel: Vec2::new(dir_sign * 215.0, -145.0),
+                            radius: 7.5,
+                            kind: ProjectileKind::Fireball,
+                            damage: 15,
+                            from_player: false,
+                            lifetime: 2.8,
+                            gravity_scale: 0.25,
+                            alive: true,
+                        });
+                        fired_fireball = true;
+                    }
+                }
             }
 
             if player_box.intersects(enemy.bounds()) && contact_damage_dir.is_none() {
@@ -1317,6 +1558,11 @@ impl GameState {
                 };
                 contact_damage_dir = Some(dir);
             }
+        }
+
+        self.projectiles.extend(new_projectiles);
+        if fired_fireball {
+            self.events.push(GameEvent::FireballFired);
         }
 
         if let Some(dir) = contact_damage_dir {
@@ -1358,6 +1604,9 @@ impl GameState {
                     0.45,
                     260.0,
                 );
+            }
+            BossStepSignal::Fireball => {
+                self.events.push(GameEvent::FireballFired);
             }
             BossStepSignal::DefeatExplosion => {
                 self.camera.add_trauma(0.45);
@@ -1408,7 +1657,13 @@ impl GameState {
             self.events.push(GameEvent::CowOrbitLanded);
         }
         if finale_done {
-            self.screen = GameScreen::LevelClear;
+            self.record_run(true);
+            if self.campaign_mode && self.current_stage.next().is_none() {
+                self.campaign_score += self.score;
+                self.screen = GameScreen::CampaignClear;
+            } else {
+                self.screen = GameScreen::LevelClear;
+            }
             self.menu_cursor = 0;
         }
     }
@@ -1509,6 +1764,7 @@ impl GameState {
                 self.boss.activate();
             }
         } else {
+            self.record_run(false);
             self.screen = GameScreen::GameOver;
             self.menu_cursor = 0;
         }
