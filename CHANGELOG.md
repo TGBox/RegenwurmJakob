@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.4.1
+
+- 2026-12-01 (a20b6f4): fix: fix changelog and readme
+
 ## SemVer v0.4.0
 
-- 2026-12-01 (5902540): feat(game): add Down the Tubes, Snot a Problem, and WASM browser build
+- 2026-12-01 (c459795): feat(game): add Down the Tubes, Snot a Problem, and WASM browser build
 
 ## SemVer v0.3.1
 

@@ -5,20 +5,21 @@ Für einen privaten, möglichst originalgetreuen Look & Sound kannst du eigene l
 
 ---
 
-## 1. Sprites (`assets/sprites/`)
+1. Sprites (`assets/sprites/`)
 
 1. Lege deine PNG-Spritesheets in `assets/sprites/` ab (z. B. `jim_sheet.png`, `enemies_sheet.png`, `chuck_sheet.png`, `hell_sheet.png`, `asteroids_sheet.png`, `tubes_sheet.png`, `mecha_cat.png`, `snot_sheet.png`, `props_sheet.png` — insgesamt **48** Sprite-Keys unterstützt).
-2. Öffne [`assets/sprites/atlas.cfg`](sprites/atlas.cfg), entferne das `#` vor den gewünschten Einträgen und passe Dateiname, Pixel-Rechteck (`x, y, w, h`) oder das komfortable Raster-Format `grid(datei.png, spalte, zeile, zell_b, zell_h[, pad_x, pad_y][, #RRGGBB])` an.
-3. Im Spiel kannst du jederzeit **`F8`** drücken, um im **Debug- & Atlas-Inspektor** direkt zu sehen, wie viele externe Sprites & Audios geladen wurden.
-4. Alle nicht konfigurierten Keys nutzen automatisch den eingebauten 16-Bit-Fallback (auch im WASM-Browser-Build ohne Dateisystem-Zugriff).
+1. Öffne [`assets/sprites/atlas.cfg`](sprites/atlas.cfg), entferne das `#` vor den gewünschten Einträgen und passe Dateiname, Pixel-Rechteck (`x, y, w, h`) oder das komfortable Raster-Format `grid(datei.png, spalte, zeile, zell_b, zell_h[, pad_x, pad_y][, #RRGGBB])` an.
+1. Im Spiel kannst du jederzeit **`F8`** drücken, um im **Debug- & Atlas-Inspektor** direkt zu sehen, wie viele externe Sprites & Audios geladen wurden.
+1. Alle nicht konfigurierten Keys nutzen automatisch den eingebauten 16-Bit-Fallback (auch im WASM-Browser-Build ohne Dateisystem-Zugriff).
 
 ---
 
-## 2. Audio (`assets/audio/`)
+1. Audio (`assets/audio/`)
 
 Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `assets/audio/` ab (`.wav` wird vor `.ogg` bevorzugt):
 
-### Soundeffekte (SFX)
+## Soundeffekte (SFX)
+
 - `sfx_plasma.wav` / `.ogg` — Plasma-Blaster-Schuss
 - `sfx_mega_plasma.wav` / `.ogg` — Mega-Plasma-Schuss
 - `sfx_whip.wav` / `.ogg` — Kopf-Peitsche
@@ -43,6 +44,7 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `sfx_menu_select.wav` / `.ogg` — Menü-Auswahl
 
 ### Hintergrundmusik (BGM) — 28 Audio-Keys insgesamt
+
 - `bgm_new_junk_city.ogg` / `.wav` — Level-1-Musik (*New Junk City*)
 - `bgm_andy_asteroids.ogg` / `.wav` — Tunnelrennen-Musik (*Andy Asteroids!*)
 - `bgm_what_the_heck.ogg` / `.wav` — Level-2-Musik (*What the Heck?*)
@@ -52,7 +54,7 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 
 ---
 
-## 3. Schriftart (`assets/fonts/`)
+1. Schriftart (`assets/fonts/`)
 
 Das Spiel nutzt eine eigene gestochen scharfe 8×8-Pixel-Bitmap-Schrift mit voller Unterstützung für deutsche Umlaute (`Ä Ö Ü ä ö ü ß`).  
 Optional kannst du eine eigene `.ttf`-Schriftart als `assets/fonts/retro.ttf` ablegen; standardmäßig wird die eingebaute Pixel-Schrift verwendet.

@@ -1,6 +1,6 @@
 [package]
 name = "RegenwurmJakob"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "A Rust based adaptation of Earthworm Jim."
 authors = ["Daniel Rösch <daniel.roesch91@gmail.com>"]
