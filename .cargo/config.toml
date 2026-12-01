@@ -1,0 +1,4 @@
+[target.wasm32-unknown-unknown]
+# quad-snd 0.2.8 declares Web Audio JS host imports in an unattributed `extern "C"` block.
+# Importing undefined symbols maps them to the `"env"` WASM import module provided by mq_js_bundle.js.
+rustflags = ["-C", "link-arg=--import-undefined"]

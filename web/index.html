@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Regenwurm Jakob — 16-Bit Action-Platformer</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #080a12;
+            --panel: #101422;
+            --border: #324268;
+            --accent: #73ff91;
+            --text: #e6ecff;
+            --muted: #9aa7c7;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at top, #141a30 0%, var(--bg) 70%);
+            color: var(--text);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 8px 16px;
+            background: rgba(16, 20, 34, 0.92);
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
+        }
+
+        .title {
+            font-weight: 700;
+            color: var(--accent);
+            letter-spacing: 0.04em;
+        }
+
+        .controls {
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        button {
+            background: #1b2440;
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 4px 10px;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        button:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        main {
+            position: relative;
+            flex: 1 1 auto;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            outline: none;
+            background: #000;
+            image-rendering: pixelated;
+        }
+
+        #status {
+            position: absolute;
+            padding: 12px 18px;
+            background: rgba(16, 20, 34, 0.92);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 14px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <span class="title">REGENWURM JAKOB v0.4.0 (WASM)</span>
+        <span class="controls">
+            WASD/Pfeile: Bewegen • Space/Z: Sprung • X: Blaster • U: Mega • E: Peitsche • F11: Vollbild • M: Ton
+        </span>
+        <button id="fullscreen-btn" type="button">Vollbild</button>
+    </header>
+    <main>
+        <canvas id="glcanvas" tabindex="1"></canvas>
+        <div id="status">Lade RegenwurmJakob.wasm … (Taste/Klick für Audio)</div>
+    </main>
+
+    <script src="https://not-fl3.github.io/miniquad-samples/mq_js_bundle.js"></script>
+    <script>
+        (function () {
+            const canvas = document.getElementById("glcanvas");
+            const status = document.getElementById("status");
+            const fsBtn = document.getElementById("fullscreen-btn");
+
+            fsBtn.addEventListener("click", () => {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen?.();
+                } else {
+                    document.exitFullscreen?.();
+                }
+                canvas.focus();
+            });
+
+            if (typeof load !== "function") {
+                status.textContent =
+                    "Fehler: mq_js_bundle.js konnte nicht geladen werden (Internet oder lokale Kopie prüfen).";
+                return;
+            }
+
+            load("RegenwurmJakob.wasm");
+            canvas.focus();
+            window.setTimeout(() => {
+                status.style.display = "none";
+            }, 2000);
+        })();
+    </script>
+</body>
+</html>
