@@ -1,6 +1,6 @@
 # RegenwurmJakob
 
-Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad** und **Gilrs** (inkl. **WASM-Browser-Build**, **`localStorage`-Savegames**, **HTML5 Gamepad API** und **GitHub Actions CI/Pages**) — mit der kompletten **8-Stage-Kampagne** von *New Junk City* bis *Buttville*.
+Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad** und **Gilrs** (inkl. **WASM-Browser-Build**, **`localStorage`-Savegames**, **HTML5 Gamepad API** und **GitHub Actions CI/Pages**) — mit der kompletten **8-Stage-Kampagne** von *New Junk City* bis *Buttville* plus der eigenen Bonus-Stage *Der Kompostkeller*.
 
 ## Features
 
@@ -13,13 +13,18 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
   - **Level 5 (*Labor des Professors*):** Bio-Labor mit Säurebecken, Verdunkelungskorridor samt Spotlight-Effekt, rasantem **Taschen-Hamster-Ritt**, `LabMutant`/`Eyeball`-Gegnern und Bosskampf gegen **Professor Chicken**.
   - **Level 6 (*For Pete's Sake!*):** Escort-Level mit **Peter Puppy** — peitsche ihn rechtzeitig über Meteorkrater in Richtung Hundehütte (bei Treffern verwandelt er sich kurzzeitig ins gefräßige Monster).
   - **Level 7 (*Buttville* Finale):** Bienenstock-Tunnel voller Dornenfallen und `HiveWasp`-Gegner bis zum Showdown gegen **Queen Slug-for-a-Butt** — gefolgt von *Prinzessin What's-Her-Name* im Kampagnen-Finale!
+  - **Bonus-Stage (*Der Kompostkeller*, eigene Kreation):** Feuchter Gewölbekeller mit Faulschlamm-Becken, Wurzel-Plattformen und Peitschenhaken über dem großen Schlammbecken. Neue Gegner: **Schimmelsporen** (stoßen bei Annäherung einen Sporenring aus) und **Kellerasseln** (rollen sich nach jedem Treffer zur unverwundbaren Kugel ein und rollen auf dich zu). Endboss **König Knollgrimm**, eine riesige Kartoffel, die sich eingräbt, unter dir wieder auftaucht und Keimlinge verschießt. Nur über die Level-Auswahl erreichbar, mit eigenem Synth-Soundtrack.
+- **Speedrun-Geist & Fairness:**
+  - Jede Stage zeichnet deinen Lauf auf. Eine neue Bestzeit speichert ihn als **Speedrun-Geist**, der beim nächsten Versuch mitläuft (`F7` blendet ihn aus). Dazu ein Live-Timer unter der HUD-Leiste mit der Bestzeit.
+  - **Abgrund-Rettung:** Auf *Leicht*/*Normal* setzt dich ein Sturz in den Abgrund für 20/35 Anzug-Schaden auf den letzten sicheren Boden zurück, statt ein Leben zu kosten. Auf *Schwer* bleibt er tödlich.
+  - **Checkpoints heilen** je nach Schwierigkeitsgrad auf 100 %/60 %/0 %, und alle **20.000 Punkte** pro Stage gibt es ein Extraleben.
 - **Einstellungsmenü, Hot-Reload & Steuerung (Tastatur & Gamepad):**
   - `120 Hz` Fixed-Timestep-Physik mit Coyote Time, Jump Buffering, variabler Sprunghöhe, Helikopter-Kopf, 8-Wege-Plasma-Blaster, Mega-Plasma, Kopf-Peitsche & Haken-Schwung.
   - **`EINSTELLUNGEN`** (Haupt- & Pausemenü): Schwierigkeitsgrad (*Leicht / Normal / Schwer*), getrennte SFX-/BGM-Lautstärke und 3 Tastatur-Schemata (*Standard*, *Klassik*, *Linkshänder*).
   - **Gamepad-Unterstützung:** `gilrs` am Desktop sowie **HTML5 Gamepad API** im Browser (`web/index.html`).
 - **WASM-Browser-Build, Bestenliste & Assets:**
-  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und automatischem In-Memory-Fallback für alle **58** prozeduralen 16-Bit-Sprites & **33** Synth-Audio-Tracks.
-  - Persistente Top-5-**Bestenliste** sowie Rekord-Punkte, Bestzeiten & Einstellungen (`save_data.cfg` am Desktop, `localStorage` im Browser).
+  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und automatischem In-Memory-Fallback für alle **58** prozeduralen 16-Bit-Sprites & **34** Synth-Audio-Tracks.
+  - Persistente Top-5-**Bestenliste** sowie Rekord-Punkte, Bestzeiten, Speedrun-Geister & Einstellungen (`save_data.cfg` am Desktop, `localStorage` im Browser).
   - Fenstermodus (`1280×720`) & Vollbild (`F11`), Retro-4:3-Modus (`F10`), CRT-Scanlines (`F9`), Debug-Inspektor (`F8`), **Asset Hot-Reload (`F5`)** und Stummschaltung (`M`).
   - Sofort spielbar oder anpassbar mit eigenen lokalen SNES-Spritesheets (`atlas.cfg` inkl. `grid(...)`-Slicing) & Audiodateien in `assets/` (siehe [`assets/README.md`](assets/README.md)).
 
@@ -36,6 +41,7 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
 | Pause / Zurück | `ESC` oder `P` | `Start` |
 | Schnell-Neustart | `R` | `Select` |
 | Vollbild / 4:3 / CRT / Debug / Reload / Stumm | `F11` / `F10` / `F9` / `F8` / `F5` / `M` | — |
+| Speedrun-Geist an/aus | `F7` | — |
 
 ## Schnellstart
 
@@ -74,21 +80,28 @@ RegenwurmJakob/
 │   └── README.md             # Anleitung zum Einbinden lokaler Assets
 ├── src/
 │   ├── game/                 # Engine-unabhängige Spiellogik & Headless-Tests
+│   │   ├── level/            # Ein Level-Builder pro Stage (new_junk_city.rs … compost_cellar.rs)
+│   │   ├── actors.rs         # Gegner-KI, Pickups, Checkpoints, Peter Puppy & Boss-Ablauf
 │   │   ├── andy_asteroids.rs # Pseudo-3D-Tunnelrennen gegen Psy-Crow
-│   │   ├── boss.rs           # Boss-KI (Chuck, Evil, Mecha-Katze, Chicken, Queen Slug)
+│   │   ├── boss.rs           # Boss-KI (inkl. König Knollgrimm mit Eingrab-Angriff)
 │   │   ├── camera.rs         # Look-Ahead-Kamera & Screen-Shake
+│   │   ├── combat.rs         # Plasma, Peitschen-Treffer, Projektile & Schaden
 │   │   ├── constants.rs      # Physik-, Kampf- & UI-Konstanten
 │   │   ├── effects.rs        # Partikel, Hit-Stop & schwebende Texte
 │   │   ├── entities.rs       # Gegner, Pickups, AirStation, HamsterMount, PeterPuppy
-│   │   ├── level.rs          # Level-Aufbau (New Junk City bis Buttville)
+│   │   ├── ghost.rs          # Speedrun-Geist: Aufzeichnung, Wiedergabe & Kodierung
+│   │   ├── level.rs          # Gemeinsame Level-Typen (StageId, Plattformen, Gefahren)
 │   │   ├── math.rs           # Vec2, Rect & Hilfsfunktionen
+│   │   ├── menus.rs          # Titel, Level-Auswahl, Einstellungen, Pause & Endbildschirme
 │   │   ├── player.rs         # Spielerzustand, U-Boot-/Hamster-Werte & Peitsche
-│   │   ├── save.rs           # 8-Stage Bestenliste & Einstellungen (Schwierigkeit/Audio/Steuerung)
+│   │   ├── player_physics.rs # Plattformer-, Schwung- & U-Boot-Physik, Kollisionen
+│   │   ├── progression.rs    # Abgrund-Rettung, sicherer Boden, Extraleben, Kompostkeller-Ende
+│   │   ├── save.rs           # Bestenliste, Geister & Einstellungen (Schwierigkeit/Audio/Steuerung)
 │   │   ├── snot_a_problem.rs # Level 4: Vertikales Bungee-Duell gegen Major Mucus
-│   │   ├── tests.rs          # Deterministische Unit-Tests (49 Tests)
-│   │   └── mod.rs            # Kampagnen-Steuerung & 120-Hz-Simulation
-│   ├── assets/               # Atlas-Parser (Rect & Grid), 58 Sprites & 33 Audio-Tracks
-│   ├── render/               # Welt-/Tunnel-/Bungee-/Spotlight-Renderer, Debug & HUD
+│   │   ├── tests*.rs         # Deterministische Unit-Tests (67 Tests insgesamt)
+│   │   └── mod.rs            # GameState, Kampagnen-Steuerung & 120-Hz-Simulation
+│   ├── assets/               # Atlas-Parser (Rect & Grid), 58 Sprites & 34 Audio-Tracks
+│   ├── render/               # Renderer nach Ebenen (world, actors, overlays, compost), HUD
 │   ├── gamepad.rs            # Gamepad-Treiber (gilrs native, HTML5 Gamepad API unter WASM)
 │   ├── save_io.rs            # Atomare Speicherung (save_data.cfg native, localStorage unter WASM)
 │   └── main.rs               # Macroquad-Fenster, Input-Schemata, F5-Reload & Game-Loop

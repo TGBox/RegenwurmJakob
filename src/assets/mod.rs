@@ -32,6 +32,7 @@ enum BgmTrack {
     LevelFive,
     ForPetesSake,
     Buttville,
+    CompostCellar,
     Boss,
 }
 
@@ -231,6 +232,7 @@ impl AssetManager {
                         StageId::LevelFive => BgmTrack::LevelFive,
                         StageId::ForPetesSake => BgmTrack::ForPetesSake,
                         StageId::Buttville => BgmTrack::Buttville,
+                        StageId::CompostCellar => BgmTrack::CompostCellar,
                     }
                 }),
                 GameScreen::Paused | GameScreen::Settings => self.active_bgm,
@@ -283,6 +285,7 @@ fn track_to_sound_key(track: BgmTrack) -> SoundKey {
         BgmTrack::LevelFive => SoundKey::BgmLevelFive,
         BgmTrack::ForPetesSake => SoundKey::BgmForPetesSake,
         BgmTrack::Buttville => SoundKey::BgmButtville,
+        BgmTrack::CompostCellar => SoundKey::BgmCompostCellar,
         BgmTrack::Boss => SoundKey::BgmBoss,
     }
 }

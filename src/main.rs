@@ -169,6 +169,17 @@ async fn main() {
         if is_key_pressed(KeyCode::F9) {
             state.display.toggle_crt_scanlines();
         }
+        if is_key_pressed(KeyCode::F7) {
+            let visible = state.display.toggle_ghost();
+            state.show_toast(
+                if visible {
+                    "SPEEDRUN-GEIST AN"
+                } else {
+                    "SPEEDRUN-GEIST AUS"
+                },
+                1.5,
+            );
+        }
         if is_key_pressed(KeyCode::F8) {
             state.display.toggle_debug_overlay();
         }

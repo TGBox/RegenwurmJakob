@@ -157,6 +157,7 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         StageId::LevelFive => "LABOR DES PROFESSORS",
         StageId::ForPetesSake => "FOR PETE'S SAKE!",
         StageId::Buttville => "BUTTVILLE",
+        StageId::CompostCellar => "KOMPOSTKELLER",
     };
     let zone_label = if compact {
         format!("ZONE {zone}")
@@ -182,6 +183,7 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         if compact { 0.95 } else { 1.2 },
         WHITE,
     );
+    draw_speedrun_timer(state, assets, view_w);
 
     let plasma = state.player.plasma_ammo as i32;
     let right_x = if compact {
@@ -344,6 +346,7 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
             BossKind::MechaFeline => "MECHA-KATZE & BOB DER GOLDFISCH",
             BossKind::ProfessorChicken => "PROFESSOR CHICKEN — BIO-LABOR",
             BossKind::QueenSlugForAButt => "QUEEN SLUG-FOR-A-BUTT — FINALE",
+            BossKind::TuberKing => "KÖNIG KNOLLGRIMM — HERR DES KOMPOSTS",
         };
         font.draw_centered_shadow(
             boss_title,
@@ -611,6 +614,9 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     );
 }
 
+/// Stages per column on the level-select screen (two columns).
+const LEVEL_SELECT_ROWS: usize = 5;
+
 fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let compact = view_w < 560.0;
@@ -622,7 +628,7 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
         Color::from_rgba(10, 12, 24, 225),
     );
     font.draw_centered_shadow(
-        "LEVEL-AUSWAHL (8 STAGES)",
+        "LEVEL-AUSWAHL",
         view_w * 0.5,
         24.0,
         if compact { 1.45 } else { 1.75 },
@@ -631,10 +637,10 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
 
     let col_centers = [view_w * 0.26, view_w * 0.74];
     for (idx, stage) in StageId::ALL.iter().enumerate() {
-        let col_idx = idx / 4;
-        let row_idx = idx % 4;
+        let col_idx = (idx / LEVEL_SELECT_ROWS).min(col_centers.len() - 1);
+        let row_idx = idx % LEVEL_SELECT_ROWS;
         let cx = col_centers[col_idx];
-        let y = 68.0 + row_idx as f32 * 56.0;
+        let y = 62.0 + row_idx as f32 * 46.0;
         let selected = state.menu_cursor == idx;
         let col = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -1013,6 +1019,7 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
         StageId::LevelFive => "LABOR DES PROFESSORS — PROFESSOR CHICKEN BESIEGT!",
         StageId::ForPetesSake => "FOR PETE'S SAKE! — PETER PUPPY SICHER NACH HAUSE!",
         StageId::Buttville => "BUTTVILLE — QUEEN SLUG-FOR-A-BUTT BESIEGT!",
+        StageId::CompostCellar => "KOMPOSTKELLER — KÖNIG KNOLLGRIMM IST MUS!",
     };
     font.draw_centered_shadow(
         subtitle,
@@ -1031,6 +1038,15 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
     ];
     for (i, line) in stats.iter().enumerate() {
         font.draw_centered_shadow(line, view_w * 0.5, 128.0 + i as f32 * 24.0, 1.25, WHITE);
+    }
+    if state.new_best_time {
+        font.draw_centered_shadow(
+            "NEUE BESTZEIT! SPEEDRUN-GEIST GESPEICHERT",
+            view_w * 0.5,
+            204.0,
+            0.95,
+            Color::from_rgba(140, 230, 255, 255),
+        );
     }
 
     let primary_label = if state.campaign_mode && state.current_stage.next().is_some() {
@@ -1166,5 +1182,49 @@ fn draw_crt_overlay(view_w: f32) {
     while y < VIRTUAL_HEIGHT {
         draw_line(0.0, y, view_w, y, 1.0, Color::from_rgba(0, 0, 0, 52));
         y += 3.0;
+    }
+}
+
+/// Formats seconds as `M:SS.cc` for the speedrun timer.
+fn format_run_time(secs: f32) -> String {
+    let total_cs = (secs.max(0.0) * 100.0).round() as u32;
+    format!(
+        "{}:{:02}.{:02}",
+        total_cs / 6000,
+        (total_cs / 100) % 60,
+        total_cs % 100
+    )
+}
+
+/// Small timer below the HUD bar: current run time and the ghost's best time.
+fn draw_speedrun_timer(state: &GameState, assets: &AssetManager, view_w: f32) {
+    let font = &assets.font;
+    let x = view_w - 118.0;
+    font.draw_text_shadow(
+        &format!("ZEIT {}", format_run_time(state.elapsed_time)),
+        x,
+        40.0,
+        0.9,
+        Color::from_rgba(230, 235, 255, 230),
+    );
+    if let Some(ghost) = &state.ghost_playback {
+        let ahead = state.elapsed_time <= ghost.run_time;
+        let col = if ahead {
+            Color::from_rgba(140, 230, 255, 220)
+        } else {
+            Color::from_rgba(255, 140, 120, 220)
+        };
+        let label = if state.display.hide_ghost {
+            "BEST"
+        } else {
+            "GEIST"
+        };
+        font.draw_text_shadow(
+            &format!("{label} {}", format_run_time(ghost.run_time)),
+            x,
+            52.0,
+            0.9,
+            col,
+        );
     }
 }

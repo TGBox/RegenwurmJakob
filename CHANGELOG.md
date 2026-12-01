@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.7.0
+
+- 2026-12-01 (a0f1b12): feat(game): add Compost Cellar bonus stage, speedrun ghost and fairness rules; split large modules
+
 ## SemVer v0.5.0
 
-- 2026-12-01 (cdc9844): feat(game): fix whip-swing physics, complete 8-stage campaign, settings, WASM bridge, and CI
+- 2026-12-01 (69681c0): feat(game): fix whip-swing physics, complete 8-stage campaign, settings, WASM bridge, and CI
 
 ## SemVer v0.4.1
 

@@ -77,6 +77,10 @@ pub const START_HEALTH: i32 = 100;
 pub const MAX_SUPER_HEALTH: i32 = 200;
 pub const START_LIVES: i32 = 3;
 pub const INVULN_DURATION: f32 = 1.2;
+/// Every time the stage score crosses another multiple of this, the player earns a life.
+pub const EXTRA_LIFE_SCORE_STEP: u32 = 20_000;
+/// Short grace period after a pit rescue so the player can re-orient.
+pub const PIT_RESCUE_INVULN: f32 = 1.6;
 pub const HURT_DURATION: f32 = 0.28;
 
 // --- German User-Facing UI Labels ---
@@ -84,3 +88,5 @@ pub const UI_TITLE_SUBTITLE: &str = "Earthworm Jim — New Junk City (1:1 MVP)";
 pub const UI_GROOVY: &str = "GROOVY!";
 pub const UI_COW_LAUNCHED: &str = "KUH IN DEN ORBIT!";
 pub const UI_CHECKPOINT_HIT: &str = "CHECKPOINT!";
+pub const UI_EXTRA_LIFE: &str = "EXTRALEBEN!";
+pub const UI_PIT_RESCUE: &str = "AUTSCH! ZURÜCK AUF FESTEM BODEN";

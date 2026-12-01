@@ -38,11 +38,12 @@ pub enum SoundKey {
     BgmLevelFive,
     BgmForPetesSake,
     BgmButtville,
+    BgmCompostCellar,
     BgmBoss,
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 33] = [
+    pub const ALL: [SoundKey; 34] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -75,6 +76,7 @@ impl SoundKey {
         SoundKey::BgmLevelFive,
         SoundKey::BgmForPetesSake,
         SoundKey::BgmButtville,
+        SoundKey::BgmCompostCellar,
         SoundKey::BgmBoss,
     ];
 
@@ -112,6 +114,7 @@ impl SoundKey {
             SoundKey::BgmLevelFive => "bgm_level_five",
             SoundKey::BgmForPetesSake => "bgm_for_petes_sake",
             SoundKey::BgmButtville => "bgm_buttville",
+            SoundKey::BgmCompostCellar => "bgm_compost_cellar",
             SoundKey::BgmBoss => "bgm_boss",
         }
     }
@@ -180,6 +183,7 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::BgmLevelFive => gen_bgm_lab(),
         SoundKey::BgmForPetesSake => gen_bgm_petes_sake(),
         SoundKey::BgmButtville => gen_bgm_buttville(),
+        SoundKey::BgmCompostCellar => gen_bgm_compost_cellar(),
         SoundKey::BgmBoss => gen_bgm_boss(),
     };
     encode_wav_pcm16(SAMPLE_RATE, &samples)
@@ -578,6 +582,29 @@ fn gen_bgm_petes_sake() -> Vec<i16> {
         Wave::Square,
         0.14,
         0.09,
+    )
+}
+
+/// Original murky, bouncy groove in D minor for the compost cellar bonus stage.
+fn gen_bgm_compost_cellar() -> Vec<i16> {
+    let step_dur = 0.18;
+    let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 32] = [
+        38, -1, 38, 45, 41, -1, 40, 38, 34, -1, 34, 41, 38, -1, 36, 34, 36, -1, 36, 43, 40, -1, 38,
+        36, 33, -1, 33, 40, 37, 38, 40, 37,
+    ];
+    let lead_notes: [i32; 32] = [
+        62, -1, 65, 64, 62, -1, 57, -1, 58, -1, 62, 60, 58, 57, -1, -1, 60, -1, 64, 62, 60, -1, 55,
+        -1, 57, 58, 60, 61, 64, -1, 61, -1,
+    ];
+    synth_loop(
+        &bass_notes,
+        &lead_notes,
+        step_samples,
+        Wave::Triangle,
+        Wave::Square,
+        0.18,
+        0.08,
     )
 }
 

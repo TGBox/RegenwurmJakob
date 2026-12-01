@@ -1,6 +1,8 @@
 //! Persistent highscore leaderboard and per-stage completion records (`save_data.cfg`).
 
-pub const STAGE_COUNT: usize = 8;
+use super::ghost::GhostTrack;
+
+pub const STAGE_COUNT: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Difficulty {
@@ -24,6 +26,24 @@ impl Difficulty {
             Difficulty::Easy => 0.7,
             Difficulty::Normal => 1.0,
             Difficulty::Hard => 1.4,
+        }
+    }
+
+    /// Minimum suit health restored when a new checkpoint is reached.
+    pub fn checkpoint_heal_floor(self) -> i32 {
+        match self {
+            Difficulty::Easy => 100,
+            Difficulty::Normal => 60,
+            Difficulty::Hard => 0,
+        }
+    }
+
+    /// Damage taken when falling into a bottomless pit. `None` means instant death.
+    pub fn pit_fall_damage(self) -> Option<i32> {
+        match self {
+            Difficulty::Easy => Some(20),
+            Difficulty::Normal => Some(35),
+            Difficulty::Hard => None,
         }
     }
 
@@ -130,6 +150,8 @@ pub struct SaveData {
     pub best_stage_times: [Option<f32>; STAGE_COUNT],
     pub completed_stages: [bool; STAGE_COUNT],
     pub settings: GameSettings,
+    /// Best-time speedrun ghost per stage (platformer stages only).
+    pub ghosts: [Option<GhostTrack>; STAGE_COUNT],
 }
 
 impl SaveData {
@@ -200,6 +222,15 @@ impl SaveData {
                 entry.score, entry.stage_index, entry.elapsed_secs, entry.cow_launched as u8
             ));
         }
+        for (i, ghost) in self.ghosts.iter().enumerate() {
+            if let Some(ghost) = ghost {
+                out.push_str(&format!(
+                    "ghost,{i},{:.2},{}\n",
+                    ghost.run_time,
+                    ghost.encode_samples()
+                ));
+            }
+        }
         out
     }
 
@@ -261,6 +292,17 @@ impl SaveData {
                                 elapsed_secs: elapsed_secs.max(0.0),
                                 cow_launched: cow != 0,
                             });
+                        }
+                    }
+                }
+                ["ghost", idx_s, time_s, samples_s] => {
+                    if let (Ok(idx), Ok(run_time), Some(samples)) = (
+                        idx_s.parse::<usize>(),
+                        time_s.parse::<f32>(),
+                        GhostTrack::decode_samples(samples_s),
+                    ) {
+                        if idx < STAGE_COUNT && run_time.is_finite() && !samples.is_empty() {
+                            data.ghosts[idx] = Some(GhostTrack { run_time, samples });
                         }
                     }
                 }

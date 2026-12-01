@@ -14,6 +14,10 @@ pub enum ProjectileKind {
     Fireball,
     Torpedo,
     AcidBlob,
+    /// Lingering spore puff released by a bursting mold spore.
+    Spore,
+    /// Sprouting potato eye hurled by the tuber king.
+    Sprout,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +50,10 @@ pub enum EnemyKind {
     LabMutant,
     Eyeball,
     HiveWasp,
+    /// Drifting mold spore that bursts into a spore cloud when the player gets close.
+    MoldSpore,
+    /// Armored woodlouse; curls into an invulnerable ball when attacked from the front.
+    Woodlouse,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +95,8 @@ impl Enemy {
             EnemyKind::LabMutant => (Vec2::new(34.0, 40.0), 5, 260),
             EnemyKind::Eyeball => (Vec2::new(30.0, 30.0), 4, 220),
             EnemyKind::HiveWasp => (Vec2::new(34.0, 26.0), 4, 240),
+            EnemyKind::MoldSpore => (Vec2::new(30.0, 30.0), 3, 200),
+            EnemyKind::Woodlouse => (Vec2::new(40.0, 22.0), 6, 280),
         };
         Self {
             id,
@@ -100,6 +110,8 @@ impl Enemy {
                     EnemyKind::Snowman => 35.0,
                     EnemyKind::TubeFish => 90.0,
                     EnemyKind::HiveWasp => 88.0,
+                    EnemyKind::MoldSpore => 40.0,
+                    EnemyKind::Woodlouse => 55.0,
                 },
                 0.0,
             ),
@@ -127,8 +139,18 @@ impl Enemy {
         self.bounds().center()
     }
 
+    /// True while a woodlouse is curled up into its armored ball.
+    pub fn is_curled(&self) -> bool {
+        self.kind == EnemyKind::Woodlouse && self.aggro
+    }
+
     pub fn damage(&mut self, amount: i32) -> bool {
         if !self.alive {
+            return false;
+        }
+        if self.is_curled() {
+            // Shell deflects everything; only a brief flash as feedback.
+            self.flash_timer = 0.06;
             return false;
         }
         self.hp -= amount;
@@ -137,6 +159,11 @@ impl Enemy {
             self.alive = false;
             true
         } else {
+            if self.kind == EnemyKind::Woodlouse {
+                // Curl up and roll for a moment after every hit that does not kill it.
+                self.aggro = true;
+                self.state_timer = 0.0;
+            }
             false
         }
     }

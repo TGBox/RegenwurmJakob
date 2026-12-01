@@ -4,6 +4,11 @@ use super::entities::{Projectile, ProjectileKind};
 use super::math::{Rect, Vec2};
 use super::player::Facing;
 
+/// Total duration of the tuber king's burrow attack and its dig/erupt sub-phases (seconds).
+const TUBER_BURROW_TOTAL: f32 = 2.1;
+const TUBER_BURROW_DIG: f32 = 0.45;
+const TUBER_BURROW_ERUPT: f32 = 0.5;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BossKind {
     Chuck,
@@ -11,6 +16,8 @@ pub enum BossKind {
     MechaFeline,
     ProfessorChicken,
     QueenSlugForAButt,
+    /// Original bonus boss: a giant potato tuber that burrows through the compost.
+    TuberKing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +36,8 @@ pub enum BossAction {
     ThrowTire,
     JumpSlam,
     FlameDash,
+    /// Tuber king digs underground and erupts beneath the player.
+    Burrow,
     Recover,
 }
 
@@ -54,6 +63,8 @@ pub struct ChuckBoss {
     pub arena_max_x: f32,
     pub floor_y: f32,
     pub on_ground: bool,
+    /// 0.0 = fully above ground, 1.0 = fully buried (tuber king burrow attack).
+    pub burrow_depth: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +101,7 @@ impl ChuckBoss {
             arena_max_x,
             floor_y,
             on_ground: true,
+            burrow_depth: 0.0,
         }
     }
 
@@ -121,6 +133,7 @@ impl ChuckBoss {
             arena_max_x,
             floor_y,
             on_ground: true,
+            burrow_depth: 0.0,
         }
     }
 
@@ -152,6 +165,7 @@ impl ChuckBoss {
             arena_max_x,
             floor_y,
             on_ground: true,
+            burrow_depth: 0.0,
         }
     }
 
@@ -183,7 +197,41 @@ impl ChuckBoss {
             arena_max_x,
             floor_y,
             on_ground: true,
+            burrow_depth: 0.0,
         }
+    }
+
+    /// Original bonus boss of the compost cellar: a huge, grumpy potato that burrows.
+    pub fn new_tuber_king(spawn_x: f32, floor_y: f32, arena_min_x: f32, arena_max_x: f32) -> Self {
+        let size = Vec2::new(96.0, 84.0);
+        Self {
+            kind: BossKind::TuberKing,
+            pos: Vec2::new(spawn_x, floor_y - size.y),
+            vel: Vec2::zero(),
+            size,
+            hp: 150,
+            max_hp: 150,
+            active: false,
+            phase: BossPhase::Phase1,
+            action: BossAction::Intro,
+            action_timer: 0.9,
+            sub_timer: 0.0,
+            shots_remaining: 0,
+            facing: Facing::Left,
+            flash_timer: 0.0,
+            defeat_timer: 0.0,
+            explosion_accum: 0.0,
+            arena_min_x,
+            arena_max_x,
+            floor_y,
+            on_ground: true,
+            burrow_depth: 0.0,
+        }
+    }
+
+    /// True while the boss is (mostly) underground: it can neither be hit nor touch the player.
+    pub fn is_burrowed(&self) -> bool {
+        self.burrow_depth > 0.6
     }
 
     pub fn new_queen_slug(spawn_x: f32, floor_y: f32, arena_min_x: f32, arena_max_x: f32) -> Self {
@@ -209,6 +257,7 @@ impl ChuckBoss {
             arena_max_x,
             floor_y,
             on_ground: true,
+            burrow_depth: 0.0,
         }
     }
 
@@ -234,7 +283,7 @@ impl ChuckBoss {
     /// Applies damage and updates boss phase thresholds (`100% -> 60% -> 25% -> 0%`).
     /// Returns `true` if this hit defeated the boss.
     pub fn take_damage(&mut self, amount: i32) -> bool {
-        if !self.active || self.phase == BossPhase::Defeated {
+        if !self.active || self.phase == BossPhase::Defeated || self.is_burrowed() {
             return false;
         }
         self.hp = (self.hp - amount).max(0);
@@ -300,6 +349,7 @@ impl ChuckBoss {
             BossKind::MechaFeline => 1.24,
             BossKind::ProfessorChicken => 1.28,
             BossKind::QueenSlugForAButt => 1.35,
+            BossKind::TuberKing => 1.2,
         };
         let speed_mult = base_mult
             * match self.phase {
@@ -399,7 +449,9 @@ impl ChuckBoss {
                                 alive: true,
                             });
                         }
-                        BossKind::ProfessorChicken | BossKind::QueenSlugForAButt => {
+                        BossKind::ProfessorChicken
+                        | BossKind::QueenSlugForAButt
+                        | BossKind::TuberKing => {
                             let to_player = (player_center - self.center()).normalized_or_zero();
                             let spread_y = (self.shots_remaining as f32 - 1.0) * 85.0;
                             projectiles.push(Projectile {
@@ -412,7 +464,11 @@ impl ChuckBoss {
                                     to_player.y * 230.0 + spread_y - 35.0,
                                 ),
                                 radius: 10.5,
-                                kind: ProjectileKind::AcidBlob,
+                                kind: if self.kind == BossKind::TuberKing {
+                                    ProjectileKind::Sprout
+                                } else {
+                                    ProjectileKind::AcidBlob
+                                },
                                 damage: 18,
                                 from_player: false,
                                 lifetime: 3.4,
@@ -442,6 +498,7 @@ impl ChuckBoss {
                         }
                         BossKind::MechaFeline => ProjectileKind::Torpedo,
                         BossKind::ProfessorChicken => ProjectileKind::AcidBlob,
+                        BossKind::TuberKing => ProjectileKind::Sprout,
                     };
                     if kind == ProjectileKind::Fireball {
                         signal = BossStepSignal::Fireball;
@@ -519,6 +576,9 @@ impl ChuckBoss {
                     self.action = BossAction::Recover;
                     self.action_timer = 0.6 / speed_mult;
                 }
+            }
+            BossAction::Burrow => {
+                signal = self.update_burrow(player_center, speed_mult, projectiles);
             }
             BossAction::Recover => {
                 self.vel.x = 0.0;
@@ -638,8 +698,81 @@ impl ChuckBoss {
                     self.action_timer = 1.0;
                 }
             }
+            (BossKind::TuberKing, phase) => {
+                let pick = self.hp % 3;
+                let (shots, burrow_chance) = match phase {
+                    BossPhase::Phase1 => (2, pick == 0),
+                    BossPhase::Phase2 => (3, pick != 2),
+                    _ => (3, true),
+                };
+                if burrow_chance && self.action != BossAction::Burrow {
+                    self.action = BossAction::Burrow;
+                    self.action_timer = TUBER_BURROW_TOTAL;
+                    self.shots_remaining = 1;
+                } else if pick == 1 {
+                    self.action = BossAction::ThrowTire;
+                    self.shots_remaining = 1;
+                    self.action_timer = 0.8;
+                } else {
+                    self.action = BossAction::SpitFish;
+                    self.shots_remaining = shots;
+                    self.sub_timer = 0.18;
+                    self.action_timer = 1.2;
+                }
+            }
             (_, BossPhase::Defeated) => {}
         }
+    }
+
+    /// Burrow attack: sink into the compost, tunnel toward the player, then erupt with sprouts.
+    fn update_burrow(
+        &mut self,
+        player_center: Vec2,
+        speed_mult: f32,
+        projectiles: &mut Vec<Projectile>,
+    ) -> BossStepSignal {
+        let elapsed = TUBER_BURROW_TOTAL - self.action_timer;
+        let dig_end = TUBER_BURROW_DIG;
+        let erupt_start = TUBER_BURROW_TOTAL - TUBER_BURROW_ERUPT;
+        if elapsed < dig_end {
+            self.vel.x = 0.0;
+            self.burrow_depth = (elapsed / dig_end).clamp(0.0, 1.0);
+        } else if elapsed < erupt_start {
+            self.burrow_depth = 1.0;
+            let dx = player_center.x - self.center().x;
+            self.vel.x = dx.signum() * 240.0 * speed_mult;
+            if dx.abs() < 8.0 {
+                self.vel.x = 0.0;
+            }
+        } else {
+            self.vel.x = 0.0;
+            let t = (elapsed - erupt_start) / TUBER_BURROW_ERUPT;
+            self.burrow_depth = (1.0 - t * 2.0).clamp(0.0, 1.0);
+            if self.shots_remaining > 0 && self.burrow_depth < 0.5 {
+                self.shots_remaining = 0;
+                for i in 0..5 {
+                    let angle = -std::f32::consts::FRAC_PI_2 + (i as f32 - 2.0) * 0.38;
+                    projectiles.push(Projectile {
+                        pos: Vec2::new(self.center().x, self.floor_y - 30.0),
+                        vel: Vec2::new(angle.cos() * 300.0, angle.sin() * 420.0),
+                        radius: 9.0,
+                        kind: ProjectileKind::Sprout,
+                        damage: 14,
+                        from_player: false,
+                        lifetime: 2.6,
+                        gravity_scale: 0.6,
+                        alive: true,
+                    });
+                }
+                return BossStepSignal::SlamShockwave;
+            }
+        }
+        if self.action_timer <= 0.0 {
+            self.burrow_depth = 0.0;
+            self.action = BossAction::Recover;
+            self.action_timer = 0.7 / speed_mult;
+        }
+        BossStepSignal::None
     }
 }
 
