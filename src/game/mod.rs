@@ -8,6 +8,7 @@ mod combat;
 pub mod constants;
 pub mod effects;
 pub mod entities;
+pub mod garden;
 pub mod ghost;
 pub mod level;
 pub mod math;
@@ -42,6 +43,7 @@ use constants::{
 };
 use effects::{EffectsState, ParticleKind};
 use entities::{EnemyKind, PeterPuppy, PickupKind, Projectile, ProjectileKind};
+use garden::GardenState;
 use ghost::{GhostRecorder, GhostTrack};
 use level::{LevelData, PlatformKind, StageId};
 use math::{approach, Rect, Vec2};
@@ -59,6 +61,10 @@ pub enum GameScreen {
     Playing,
     AndyAsteroids,
     SnotAProblem,
+    /// Original puzzle game "Jakobs Garten".
+    Garden,
+    /// Title page of "Jakobs Garten" with room choice.
+    GardenTitle,
     Paused,
     LevelClear,
     CampaignClear,
@@ -93,6 +99,14 @@ pub enum GameEvent {
     BungeeSnap,
     PeterWhipped,
     PeterMonster,
+    TailThrown,
+    TailJoined,
+    TailSpring,
+    BeetleBite,
+    GateMoved,
+    SoilDug,
+    MoleRoar,
+    RoomCleared,
     AssetReloaded,
     MenuMove,
     MenuSelect,
@@ -220,6 +234,11 @@ pub struct GameState {
     pub cow_finale: CowOrbitFinale,
     pub andy_race: AndyAsteroidsState,
     pub snot_duel: SnotAProblemState,
+    pub garden: GardenState,
+    /// Room chosen on the level select; later rooms unlock by reaching them.
+    pub garden_start_room: usize,
+    /// Dewdrops that were available in the finished garden run.
+    pub garden_dewdrop_total: usize,
     pub peter_puppy: Option<PeterPuppy>,
     pub camera: GameCamera,
     pub effects: EffectsState,
@@ -276,6 +295,9 @@ impl GameState {
             cow_finale: CowOrbitFinale::new(),
             andy_race: AndyAsteroidsState::new(),
             snot_duel: SnotAProblemState::new(),
+            garden: GardenState::new(),
+            garden_start_room: 0,
+            garden_dewdrop_total: 0,
             peter_puppy: None,
             camera,
             effects: EffectsState::new(),
@@ -308,6 +330,12 @@ impl GameState {
             latched_input: InputState::default(),
             heli_sfx_timer: 0.0,
         }
+    }
+
+    /// Takes over loaded save data, including the garden room to continue with.
+    pub fn apply_save(&mut self, data: SaveData) {
+        self.garden_start_room = data.garden_last;
+        self.save_data = data;
     }
 
     pub fn show_toast(&mut self, msg: impl Into<String>, secs: f32) {
@@ -368,7 +396,9 @@ impl GameState {
                     StageId::ForPetesSake => LevelData::build_for_petes_sake(),
                     StageId::Buttville => LevelData::build_buttville(),
                     StageId::CompostCellar => LevelData::build_compost_cellar(),
-                    StageId::AndyAsteroids | StageId::SnotAProblem => unreachable!(),
+                    StageId::AndyAsteroids | StageId::SnotAProblem | StageId::Garden => {
+                        unreachable!()
+                    }
                 };
                 self.player = Player::new(self.level.player_spawn);
                 self.player.lives = prev_lives;
@@ -395,6 +425,11 @@ impl GameState {
                 self.player.lives = prev_lives;
                 self.snot_duel = SnotAProblemState::new();
                 self.screen = GameScreen::SnotAProblem;
+            }
+            StageId::Garden => {
+                self.garden = GardenState::at_room(self.garden_start_room);
+                self.garden_dewdrop_total = garden::dewdrops_from_room(self.garden_start_room);
+                self.screen = GameScreen::Garden;
             }
         }
     }
@@ -459,11 +494,16 @@ impl GameState {
         match self.screen {
             GameScreen::Title => self.step_title_menu(input),
             GameScreen::LevelSelect => self.step_level_select(input),
+            GameScreen::GardenTitle => {
+                self.sim_time += clamped_dt;
+                self.step_garden_title(input);
+            }
             GameScreen::HighScores => self.step_high_scores(input),
             GameScreen::Controls => self.step_controls_screen(input),
             GameScreen::Settings => self.step_settings_menu(input),
             GameScreen::Paused => self.step_pause_menu(input),
             GameScreen::GameOver | GameScreen::LevelClear | GameScreen::CampaignClear => {
+                self.sim_time += clamped_dt;
                 self.step_end_screen(input)
             }
             GameScreen::AndyAsteroids => {
@@ -545,6 +585,76 @@ impl GameState {
                         self.menu_cursor = 0;
                         break;
                     }
+                }
+            }
+            GameScreen::Garden => {
+                self.sim_time += clamped_dt;
+                if input.pause_pressed {
+                    self.paused_from_screen = GameScreen::Garden;
+                    self.screen = GameScreen::Paused;
+                    self.menu_cursor = 0;
+                    self.events.push(GameEvent::MenuSelect);
+                    return;
+                }
+                if input.restart_pressed {
+                    self.garden.restart_room();
+                    self.events.push(GameEvent::MenuSelect);
+                    return;
+                }
+
+                self.garden.difficulty = self.save_data.settings.difficulty;
+                self.garden.camera.view_size.x = if self.display.retro_4_3 {
+                    RETRO_4_3_WIDTH
+                } else {
+                    VIRTUAL_WIDTH
+                };
+                self.latched_input.merge_latched(input);
+                self.accumulator += clamped_dt;
+                while self.accumulator >= FIXED_DT {
+                    let mut step_input = *input;
+                    step_input.merge_latched(&self.latched_input);
+                    self.latched_input.consume_edges();
+                    self.garden.step(FIXED_DT, &step_input, &mut self.events);
+                    self.accumulator -= FIXED_DT;
+                }
+                self.elapsed_time = self.garden.time;
+                self.score = self.garden.score;
+                if let Some((room, time)) = self.garden.cleared_room.take() {
+                    let level = self.garden.easiest.unwrap_or(self.garden.difficulty);
+                    let (found, _) = self.garden.room_dewdrops();
+                    if self.save_data.record_garden_dew(room, found) {
+                        self.save_dirty = true;
+                    }
+                    if self.save_data.record_garden_room(level, room, time) {
+                        self.save_dirty = true;
+                        self.show_toast(format!("RAUM-BESTZEIT {time:.1} S"), 2.0);
+                    }
+                }
+                if self.garden.room_index > self.save_data.garden_room {
+                    self.save_data.garden_room = self.garden.room_index;
+                    self.save_dirty = true;
+                }
+                // Saved on entering, so closing the window keeps the place as well.
+                let resume_at = if self.garden.finished {
+                    0
+                } else {
+                    self.garden.room_index
+                };
+                if self.save_data.garden_last != resume_at {
+                    self.save_data.garden_last = resume_at;
+                    self.save_dirty = true;
+                }
+                if self.garden.finished {
+                    // Best times only count for runs through the whole garden.
+                    if self.garden_start_room == 0 {
+                        self.record_run(true);
+                    } else {
+                        self.new_best_time = false;
+                        self.save_data.completed_stages[self.current_stage.index()] = true;
+                        self.save_dirty = true;
+                    }
+                    self.screen = GameScreen::LevelClear;
+                    self.menu_cursor = 0;
                 }
             }
             GameScreen::Playing => {

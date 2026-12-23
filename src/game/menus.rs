@@ -4,7 +4,7 @@ use super::*;
 
 impl GameState {
     pub(super) fn step_title_menu(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 7;
+        const ITEM_COUNT: usize = 8;
         if input.up_pressed {
             self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
             self.events.push(GameEvent::MenuMove);
@@ -22,20 +22,24 @@ impl GameState {
             match self.menu_cursor {
                 0 => self.start_new_game(),
                 1 => {
-                    self.screen = GameScreen::LevelSelect;
+                    self.screen = GameScreen::GardenTitle;
                     self.menu_cursor = 0;
                 }
                 2 => {
+                    self.screen = GameScreen::LevelSelect;
+                    self.menu_cursor = 0;
+                }
+                3 => {
                     self.screen = GameScreen::HighScores;
                     self.menu_cursor = 0;
                 }
-                3 => self.screen = GameScreen::Controls,
-                4 => {
+                4 => self.screen = GameScreen::Controls,
+                5 => {
                     self.settings_return_screen = GameScreen::Title;
                     self.screen = GameScreen::Settings;
                     self.menu_cursor = 0;
                 }
-                5 => self.request_fullscreen_toggle = true,
+                6 => self.request_fullscreen_toggle = true,
                 _ => self.should_exit = true,
             }
         }
@@ -53,27 +57,64 @@ impl GameState {
         }
         if input.pause_pressed {
             self.screen = GameScreen::Title;
-            self.menu_cursor = 1;
+            self.menu_cursor = 2;
             self.events.push(GameEvent::MenuSelect);
             return;
         }
         if input.confirm_pressed {
             self.events.push(GameEvent::MenuSelect);
-            if self.menu_cursor < StageId::ALL.len() {
+            if self.menu_cursor == StageId::Garden.index() {
+                self.screen = GameScreen::GardenTitle;
+                self.menu_cursor = 0;
+            } else if self.menu_cursor < StageId::ALL.len() {
                 self.campaign_mode = false;
                 self.campaign_score = 0;
                 self.start_stage(StageId::ALL[self.menu_cursor], false);
             } else {
                 self.screen = GameScreen::Title;
-                self.menu_cursor = 1;
+                self.menu_cursor = 2;
             }
+        }
+    }
+
+    /// Title page of "Jakobs Garten": play, choose a reached room, or go back.
+    pub(super) fn step_garden_title(&mut self, input: &InputState) {
+        const ITEM_COUNT: usize = 3;
+        if input.up_pressed {
+            self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
+            self.events.push(GameEvent::MenuMove);
+        }
+        if input.down_pressed {
+            self.menu_cursor = (self.menu_cursor + 1) % ITEM_COUNT;
+            self.events.push(GameEvent::MenuMove);
+        }
+        if self.menu_cursor == 1 {
+            let before = self.garden_start_room;
+            if input.left_pressed {
+                self.garden_start_room = before.saturating_sub(1);
+            } else if input.right_pressed {
+                self.garden_start_room = (before + 1).min(self.save_data.garden_room);
+            }
+            if self.garden_start_room != before {
+                self.events.push(GameEvent::MenuMove);
+            }
+        }
+        if input.pause_pressed || (input.confirm_pressed && self.menu_cursor == 2) {
+            self.screen = GameScreen::Title;
+            self.menu_cursor = 1;
+            self.events.push(GameEvent::MenuSelect);
+        } else if input.confirm_pressed {
+            self.events.push(GameEvent::MenuSelect);
+            self.campaign_mode = false;
+            self.campaign_score = 0;
+            self.start_stage(StageId::Garden, false);
         }
     }
 
     pub(super) fn step_high_scores(&mut self, input: &InputState) {
         if input.pause_pressed || input.confirm_pressed {
             self.screen = GameScreen::Title;
-            self.menu_cursor = 2;
+            self.menu_cursor = 3;
             self.events.push(GameEvent::MenuSelect);
         }
     }
@@ -81,7 +122,7 @@ impl GameState {
     pub(super) fn step_controls_screen(&mut self, input: &InputState) {
         if input.pause_pressed || input.confirm_pressed {
             self.screen = GameScreen::Title;
-            self.menu_cursor = 3;
+            self.menu_cursor = 4;
             self.events.push(GameEvent::MenuSelect);
         }
     }
@@ -178,6 +219,11 @@ impl GameState {
             self.events.push(GameEvent::MenuSelect);
             match self.menu_cursor {
                 0 => self.screen = resume_screen,
+                // In the garden only the current room restarts, not the whole run.
+                1 if resume_screen == GameScreen::Garden => {
+                    self.garden.restart_room();
+                    self.screen = resume_screen;
+                }
                 1 => self.reset_level(),
                 2 => {
                     self.settings_return_screen = GameScreen::Paused;
@@ -191,6 +237,11 @@ impl GameState {
                 _ => {
                     self.screen = GameScreen::Title;
                     self.menu_cursor = 0;
+                    // Offer to continue the garden in the room that was left.
+                    if resume_screen == GameScreen::Garden {
+                        self.garden_start_room = self.garden.room_index;
+                        self.menu_cursor = 1;
+                    }
                 }
             }
         }

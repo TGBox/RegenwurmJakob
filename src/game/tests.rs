@@ -514,6 +514,7 @@ fn test_menu_navigation_and_frame_dt_accumulator() {
     assert_eq!(state.screen, GameScreen::Title);
 
     // Navigate to LevelSelect -> Title -> HighScores -> Title -> Controls -> Title.
+    state.menu_cursor = 1; // JAKOBS GARTEN sits above the level select
     state.step(
         0.016,
         &InputState {
@@ -538,7 +539,7 @@ fn test_menu_navigation_and_frame_dt_accumulator() {
     );
     assert_eq!(state.screen, GameScreen::Title);
 
-    state.menu_cursor = 2;
+    state.menu_cursor = 3;
     state.step(
         0.016,
         &InputState {
@@ -556,7 +557,7 @@ fn test_menu_navigation_and_frame_dt_accumulator() {
     );
     assert_eq!(state.screen, GameScreen::Title);
 
-    state.menu_cursor = 3;
+    state.menu_cursor = 4;
     state.step(
         0.016,
         &InputState {
@@ -1510,7 +1511,7 @@ fn test_settings_menu_difficulty_volume_control_scheme_and_f5_reload_toast() {
 
     let mut state = GameState::new();
     state.screen = GameScreen::Title;
-    state.menu_cursor = 4; // EINSTELLUNGEN
+    state.menu_cursor = 5; // EINSTELLUNGEN
     state.step(
         0.016,
         &InputState {

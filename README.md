@@ -1,6 +1,6 @@
 # RegenwurmJakob
 
-Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad** und **Gilrs** (inkl. **WASM-Browser-Build**, **`localStorage`-Savegames**, **HTML5 Gamepad API** und **GitHub Actions CI/Pages**) — mit der kompletten **8-Stage-Kampagne** von *New Junk City* bis *Buttville* plus der eigenen Bonus-Stage *Der Kompostkeller*.
+Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad** und **Gilrs** (inkl. **WASM-Browser-Build**, **`localStorage`-Savegames**, **HTML5 Gamepad API** und **GitHub Actions CI/Pages**) — mit der kompletten **8-Stage-Kampagne** von *New Junk City* bis *Buttville* plus der eigenen Bonus-Stage *Der Kompostkeller* und dem eigenständigen Rätselspiel *Jakobs Garten*.
 
 ## Features
 
@@ -14,6 +14,14 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
   - **Level 6 (*For Pete's Sake!*):** Escort-Level mit **Peter Puppy** — peitsche ihn rechtzeitig über Meteorkrater in Richtung Hundehütte (bei Treffern verwandelt er sich kurzzeitig ins gefräßige Monster).
   - **Level 7 (*Buttville* Finale):** Bienenstock-Tunnel voller Dornenfallen und `HiveWasp`-Gegner bis zum Showdown gegen **Queen Slug-for-a-Butt** — gefolgt von *Prinzessin What's-Her-Name* im Kampagnen-Finale!
   - **Bonus-Stage (*Der Kompostkeller*, eigene Kreation):** Feuchter Gewölbekeller mit Faulschlamm-Becken, Wurzel-Plattformen und Peitschenhaken über dem großen Schlammbecken. Neue Gegner: **Schimmelsporen** (stoßen bei Annäherung einen Sporenring aus) und **Kellerasseln** (rollen sich nach jedem Treffer zur unverwundbaren Kugel ein und rollen auf dich zu). Endboss **König Knollgrimm**, eine riesige Kartoffel, die sich eingräbt, unter dir wieder auftaucht und Keimlinge verschießt. Nur über die Level-Auswahl erreichbar, mit eigenem Synth-Soundtrack.
+- **Jakobs Garten (eigenes Rätselspiel, direkt im Hauptmenü):**
+  - Jakob, ein Regenwurm mit Eichelhut, kann sich **teilen**: Sein Hinterteil hält Schalter gedrückt, lenkt Käfer ab und dient als Sprungfeder. Das Vorderteil allein ist kleiner und schneller, aber verletzlich.
+  - Das Vorderteil kann sich außerdem durch **lockere Erde graben**.
+  - Neun Räume: *Der Schalter*, *Der Köder*, *Die Trittstufe*, *Alles zusammen*, *Lockere Erde*, *Der Kompostberg*, *Das Fenster*, *Der Schacht* und die Verfolgungsjagd *Der Maulwurf*, mit Leuchtpilzen als Checkpoints und Tautropfen zum Sammeln.
+  - Erreichte Räume lassen sich auf der Titelseite des Gartens mit `Links`/`Rechts` direkt anwählen (die Gesamt-Bestzeit zählt nur ab Raum 1, jeder Raum hat zusätzlich eine eigene je Schwierigkeitsgrad).
+  - Der **Schwierigkeitsgrad** aus den Einstellungen regelt das Tempo des Maulwurfs und die Kauzeit der Käfer.
+  - **Räume live umbauen:** Textkarte ändern, speichern, im Raum `F5` drücken und sofort weiterspielen (mit `cargo run` aus dem Projektordner). Fehler in der Karte meldet das Spiel mit Zeilennummer.
+  - Die Räume liegen als Textkarten in `src/game/garden/rooms/`; Legende, Maße und Anleitung stehen dort in `BAUANLEITUNG.md`, Lösungen zum Nachschlagen in `LOESUNGEN.md`. Bot-Tests spielen jeden Raum durch und prüfen, dass keiner ohne Teilen lösbar ist.
 - **Speedrun-Geist & Fairness:**
   - Jede Stage zeichnet deinen Lauf auf. Eine neue Bestzeit speichert ihn als **Speedrun-Geist**, der beim nächsten Versuch mitläuft (`F7` blendet ihn aus). Dazu ein Live-Timer unter der HUD-Leiste mit der Bestzeit.
   - **Abgrund-Rettung:** Auf *Leicht*/*Normal* setzt dich ein Sturz in den Abgrund für 20/35 Anzug-Schaden auf den letzten sicheren Boden zurück, statt ein Leben zu kosten. Auf *Schwer* bleibt er tödlich.
@@ -23,7 +31,7 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
   - **`EINSTELLUNGEN`** (Haupt- & Pausemenü): Schwierigkeitsgrad (*Leicht / Normal / Schwer*), getrennte SFX-/BGM-Lautstärke und 3 Tastatur-Schemata (*Standard*, *Klassik*, *Linkshänder*).
   - **Gamepad-Unterstützung:** `gilrs` am Desktop sowie **HTML5 Gamepad API** im Browser (`web/index.html`).
 - **WASM-Browser-Build, Bestenliste & Assets:**
-  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und automatischem In-Memory-Fallback für alle **58** prozeduralen 16-Bit-Sprites & **34** Synth-Audio-Tracks.
+  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und automatischem In-Memory-Fallback für alle **58** prozeduralen 16-Bit-Sprites & **43** Synth-Audio-Tracks.
   - Persistente Top-5-**Bestenliste** sowie Rekord-Punkte, Bestzeiten, Speedrun-Geister & Einstellungen (`save_data.cfg` am Desktop, `localStorage` im Browser).
   - Fenstermodus (`1280×720`) & Vollbild (`F11`), Retro-4:3-Modus (`F10`), CRT-Scanlines (`F9`), Debug-Inspektor (`F8`), **Asset Hot-Reload (`F5`)** und Stummschaltung (`M`).
   - Sofort spielbar oder anpassbar mit eigenen lokalen SNES-Spritesheets (`atlas.cfg` inkl. `grid(...)`-Slicing) & Audiodateien in `assets/` (siehe [`assets/README.md`](assets/README.md)).
@@ -42,6 +50,17 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
 | Schnell-Neustart | `R` | `Select` |
 | Vollbild / 4:3 / CRT / Debug / Reload / Stumm | `F11` / `F10` / `F9` / `F8` / `F5` / `M` | — |
 | Speedrun-Geist an/aus | `F7` | — |
+
+### Jakobs Garten
+
+| Aktion | Tastatur (Standard) | Gamepad |
+| --- | --- | --- |
+| Zielen / Hinterteil werfen | `X` halten / loslassen (mit `Hoch`: steil) | `West` (`X` / `□`) |
+| Hinterteil ablegen und daraufspringen | `Runter` + `X` | Runter + `West` |
+| Hinterteil wieder ansetzen | `X` direkt daneben | `West` |
+| Hinterteil nachwachsen lassen | `Runter` halten | Runter halten |
+| Graben (nur Vorderteil) | gegen lockere Erde laufen / `Runter` halten | Stick / D-Pad |
+| Raum neu starten | `R` | `Select` |
 
 ## Schnellstart
 
@@ -89,6 +108,7 @@ RegenwurmJakob/
 │   │   ├── constants.rs      # Physik-, Kampf- & UI-Konstanten
 │   │   ├── effects.rs        # Partikel, Hit-Stop & schwebende Texte
 │   │   ├── entities.rs       # Gegner, Pickups, AirStation, HamsterMount, PeterPuppy
+│   │   ├── garden/           # Jakobs Garten: Regeln, Raum-Parser, Textkarten & Bot-Tests
 │   │   ├── ghost.rs          # Speedrun-Geist: Aufzeichnung, Wiedergabe & Kodierung
 │   │   ├── level.rs          # Gemeinsame Level-Typen (StageId, Plattformen, Gefahren)
 │   │   ├── math.rs           # Vec2, Rect & Hilfsfunktionen
@@ -98,10 +118,10 @@ RegenwurmJakob/
 │   │   ├── progression.rs    # Abgrund-Rettung, sicherer Boden, Extraleben, Kompostkeller-Ende
 │   │   ├── save.rs           # Bestenliste, Geister & Einstellungen (Schwierigkeit/Audio/Steuerung)
 │   │   ├── snot_a_problem.rs # Level 4: Vertikales Bungee-Duell gegen Major Mucus
-│   │   ├── tests*.rs         # Deterministische Unit-Tests (67 Tests insgesamt)
+│   │   ├── tests*.rs         # Deterministische Unit-Tests (117 Tests insgesamt)
 │   │   └── mod.rs            # GameState, Kampagnen-Steuerung & 120-Hz-Simulation
-│   ├── assets/               # Atlas-Parser (Rect & Grid), 58 Sprites & 34 Audio-Tracks
-│   ├── render/               # Renderer nach Ebenen (world, actors, overlays, compost), HUD
+│   ├── assets/               # Atlas-Parser (Rect & Grid), 58 Sprites & 43 Audio-Tracks
+│   ├── render/               # Renderer nach Ebenen (world, actors, overlays, compost, garden), HUD
 │   ├── gamepad.rs            # Gamepad-Treiber (gilrs native, HTML5 Gamepad API unter WASM)
 │   ├── save_io.rs            # Atomare Speicherung (save_data.cfg native, localStorage unter WASM)
 │   └── main.rs               # Macroquad-Fenster, Input-Schemata, F5-Reload & Game-Loop

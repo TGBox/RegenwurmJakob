@@ -11,6 +11,7 @@ use std::path::Path;
 
 use assets::AssetManager;
 use game::constants::{WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+use game::garden::room::{Room, ROOM_DIR};
 use game::save::ControlScheme;
 use game::{GameScreen, GameState, InputState};
 use gamepad::GamepadManager;
@@ -150,6 +151,21 @@ fn gather_keyboard_input(scheme: ControlScheme) -> InputState {
     }
 }
 
+/// Reads the current garden room from disk again, so edited maps can be played at once.
+fn reload_garden_room(state: &mut GameState) {
+    let Some(name) = Room::file_name(state.garden.room_index) else {
+        return;
+    };
+    let message = match std::fs::read_to_string(Path::new(ROOM_DIR).join(name)) {
+        Err(_) => format!("{name} NICHT GEFUNDEN"),
+        Ok(source) => match state.garden.reload_room(&source) {
+            Ok(()) => "RAUM NEU GELADEN!".to_owned(),
+            Err(err) => format!("KARTENFEHLER: {err}"),
+        },
+    };
+    state.show_toast(message, 3.5);
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut assets = AssetManager::load().await;
@@ -157,7 +173,7 @@ async fn main() {
     let save_path = Path::new(DEFAULT_SAVE_PATH);
 
     let mut state = GameState::new();
-    state.save_data = load_save_data(save_path);
+    state.apply_save(load_save_data(save_path));
 
     loop {
         if is_key_pressed(KeyCode::F11) {
@@ -184,7 +200,11 @@ async fn main() {
             state.display.toggle_debug_overlay();
         }
         if is_key_pressed(KeyCode::F5) {
-            state.request_asset_reload = true;
+            if state.screen == GameScreen::Garden {
+                reload_garden_room(&mut state);
+            } else {
+                state.request_asset_reload = true;
+            }
         }
         if is_key_pressed(KeyCode::M) {
             state.display.toggle_muted();

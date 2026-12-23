@@ -25,7 +25,7 @@ fn test_compost_cellar_layout_is_complete_and_standalone() {
     // Bonus stage is not part of the campaign chain.
     assert_eq!(StageId::CompostCellar.next(), None);
     assert_eq!(StageId::Buttville.next(), None);
-    assert_eq!(StageId::ALL.len(), 9);
+    assert_eq!(StageId::ALL.len(), 10);
     assert_eq!(StageId::CompostCellar.index(), 8);
 }
 

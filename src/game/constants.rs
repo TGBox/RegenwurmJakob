@@ -1,6 +1,6 @@
 //! Game constants, physics parameters, combat tuning, and German UI labels.
 
-pub const WINDOW_TITLE: &str = "RegenwurmJakob — New Junk City";
+pub const WINDOW_TITLE: &str = "Regenwurm Jakob";
 pub const WINDOW_WIDTH: u32 = 1280;
 pub const WINDOW_HEIGHT: u32 = 720;
 
