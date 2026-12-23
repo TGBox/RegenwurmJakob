@@ -33,6 +33,7 @@ enum BgmTrack {
     ForPetesSake,
     Buttville,
     CompostCellar,
+    Garden,
     Boss,
 }
 
@@ -195,6 +196,14 @@ impl AssetManager {
                 GameEvent::BungeeSnap => SoundKey::BungeeSnap,
                 GameEvent::PeterWhipped => SoundKey::PeterWhipped,
                 GameEvent::PeterMonster => SoundKey::PeterMonster,
+                GameEvent::TailThrown => SoundKey::TailThrow,
+                GameEvent::TailJoined => SoundKey::TailJoin,
+                GameEvent::TailSpring => SoundKey::TailSpring,
+                GameEvent::BeetleBite => SoundKey::BeetleBite,
+                GameEvent::RoomCleared => SoundKey::RoomCleared,
+                GameEvent::MoleRoar => SoundKey::MoleRumble,
+                GameEvent::SoilDug => SoundKey::Dig,
+                GameEvent::GateMoved => SoundKey::GateMove,
                 GameEvent::MenuMove => SoundKey::MenuMove,
                 GameEvent::AssetReloaded | GameEvent::MenuSelect => SoundKey::MenuSelect,
             };
@@ -220,6 +229,7 @@ impl AssetManager {
             match screen {
                 GameScreen::AndyAsteroids => Some(BgmTrack::AndyAsteroids),
                 GameScreen::SnotAProblem => Some(BgmTrack::SnotAProblem),
+                GameScreen::Garden | GameScreen::GardenTitle => Some(BgmTrack::Garden),
                 GameScreen::Playing => Some(if boss_active {
                     BgmTrack::Boss
                 } else {
@@ -233,9 +243,11 @@ impl AssetManager {
                         StageId::ForPetesSake => BgmTrack::ForPetesSake,
                         StageId::Buttville => BgmTrack::Buttville,
                         StageId::CompostCellar => BgmTrack::CompostCellar,
+                        StageId::Garden => BgmTrack::Garden,
                     }
                 }),
                 GameScreen::Paused | GameScreen::Settings => self.active_bgm,
+                GameScreen::LevelClear if stage == StageId::Garden => Some(BgmTrack::Garden),
                 GameScreen::Title
                 | GameScreen::LevelSelect
                 | GameScreen::HighScores
@@ -286,6 +298,7 @@ fn track_to_sound_key(track: BgmTrack) -> SoundKey {
         BgmTrack::ForPetesSake => SoundKey::BgmForPetesSake,
         BgmTrack::Buttville => SoundKey::BgmButtville,
         BgmTrack::CompostCellar => SoundKey::BgmCompostCellar,
+        BgmTrack::Garden => SoundKey::BgmGarden,
         BgmTrack::Boss => SoundKey::BgmBoss,
     }
 }

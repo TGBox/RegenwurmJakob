@@ -28,6 +28,14 @@ pub enum SoundKey {
     BungeeSnap,
     PeterWhipped,
     PeterMonster,
+    TailThrow,
+    TailJoin,
+    TailSpring,
+    BeetleBite,
+    GateMove,
+    Dig,
+    MoleRumble,
+    RoomCleared,
     MenuMove,
     MenuSelect,
     BgmNewJunkCity,
@@ -39,11 +47,12 @@ pub enum SoundKey {
     BgmForPetesSake,
     BgmButtville,
     BgmCompostCellar,
+    BgmGarden,
     BgmBoss,
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 34] = [
+    pub const ALL: [SoundKey; 43] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -66,6 +75,14 @@ impl SoundKey {
         SoundKey::BungeeSnap,
         SoundKey::PeterWhipped,
         SoundKey::PeterMonster,
+        SoundKey::TailThrow,
+        SoundKey::TailJoin,
+        SoundKey::TailSpring,
+        SoundKey::BeetleBite,
+        SoundKey::GateMove,
+        SoundKey::Dig,
+        SoundKey::MoleRumble,
+        SoundKey::RoomCleared,
         SoundKey::MenuMove,
         SoundKey::MenuSelect,
         SoundKey::BgmNewJunkCity,
@@ -77,6 +94,7 @@ impl SoundKey {
         SoundKey::BgmForPetesSake,
         SoundKey::BgmButtville,
         SoundKey::BgmCompostCellar,
+        SoundKey::BgmGarden,
         SoundKey::BgmBoss,
     ];
 
@@ -104,6 +122,14 @@ impl SoundKey {
             SoundKey::BungeeSnap => "sfx_bungee_snap",
             SoundKey::PeterWhipped => "sfx_peter_whipped",
             SoundKey::PeterMonster => "sfx_peter_monster",
+            SoundKey::TailThrow => "sfx_tail_throw",
+            SoundKey::TailJoin => "sfx_tail_join",
+            SoundKey::TailSpring => "sfx_tail_spring",
+            SoundKey::BeetleBite => "sfx_beetle_bite",
+            SoundKey::Dig => "sfx_dig",
+            SoundKey::MoleRumble => "sfx_mole_rumble",
+            SoundKey::RoomCleared => "sfx_room_cleared",
+            SoundKey::GateMove => "sfx_gate_move",
             SoundKey::MenuMove => "sfx_menu_move",
             SoundKey::MenuSelect => "sfx_menu_select",
             SoundKey::BgmNewJunkCity => "bgm_new_junk_city",
@@ -114,6 +140,7 @@ impl SoundKey {
             SoundKey::BgmLevelFive => "bgm_level_five",
             SoundKey::BgmForPetesSake => "bgm_for_petes_sake",
             SoundKey::BgmButtville => "bgm_buttville",
+            SoundKey::BgmGarden => "bgm_garden",
             SoundKey::BgmCompostCellar => "bgm_compost_cellar",
             SoundKey::BgmBoss => "bgm_boss",
         }
@@ -173,6 +200,14 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::BungeeSnap => gen_tire_bounce(),
         SoundKey::PeterWhipped => gen_arpeggio(&[587.33, 880.0], 0.05, 0.28),
         SoundKey::PeterMonster => gen_sweep(0.45, 240.0, 80.0, Wave::Saw, 0.36),
+        SoundKey::TailThrow => gen_sweep(0.13, 520.0, 210.0, Wave::Triangle, 0.36),
+        SoundKey::TailJoin => gen_arpeggio(&[392.0, 523.25, 659.25], 0.045, 0.24),
+        SoundKey::TailSpring => gen_sweep(0.22, 190.0, 760.0, Wave::Triangle, 0.36),
+        SoundKey::BeetleBite => gen_noise_burst(0.12, 0.30),
+        SoundKey::Dig => gen_explosion(0.09, 0.22),
+        SoundKey::MoleRumble => gen_mole_rumble(),
+        SoundKey::RoomCleared => gen_room_cleared(),
+        SoundKey::GateMove => gen_sweep(0.20, 130.0, 85.0, Wave::Square, 0.16),
         SoundKey::MenuMove => gen_sweep(0.05, 520.0, 660.0, Wave::Square, 0.18),
         SoundKey::MenuSelect => gen_arpeggio(&[523.25, 783.99], 0.06, 0.22),
         SoundKey::BgmNewJunkCity => gen_bgm_junkyard(),
@@ -184,6 +219,7 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::BgmForPetesSake => gen_bgm_petes_sake(),
         SoundKey::BgmButtville => gen_bgm_buttville(),
         SoundKey::BgmCompostCellar => gen_bgm_compost_cellar(),
+        SoundKey::BgmGarden => gen_bgm_garden(),
         SoundKey::BgmBoss => gen_bgm_boss(),
     };
     encode_wav_pcm16(SAMPLE_RATE, &samples)
@@ -608,6 +644,76 @@ fn gen_bgm_compost_cellar() -> Vec<i16> {
     )
 }
 
+/// Earth trembling in slow scoops: filtered noise over a low, sinking hum.
+fn gen_mole_rumble() -> Vec<i16> {
+    let n = (0.9 * SAMPLE_RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n);
+    let (mut phase, mut low) = (0.0_f32, 0.0_f32);
+    for i in 0..n {
+        let t = i as f32 / n as f32;
+        let secs = i as f32 / SAMPLE_RATE as f32;
+        phase += (74.0 - 26.0 * t) / SAMPLE_RATE as f32;
+        low = low * 0.94 + pseudo_noise(i) * 0.06;
+        let scoops = 0.55 + 0.45 * (secs * TAU * 6.0).sin();
+        let envelope = (t / 0.08).min(1.0) * (1.0 - t).powf(0.7);
+        out.push(to_i16(
+            (osc(phase, Wave::Triangle) * 0.30 + low * 1.5 * scoops) * envelope,
+        ));
+    }
+    out
+}
+
+/// Short closing phrase in G major, the key of the garden theme.
+fn gen_room_cleared() -> Vec<i16> {
+    let step_samples = (0.10 * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 8] = [43, 43, 50, 50, 47, 47, 55, 55];
+    let lead_notes: [i32; 8] = [74, 71, 76, 74, -1, 78, 79, 79];
+    soft_loop(&bass_notes, &lead_notes, step_samples)
+}
+
+/// Calm, slightly sneaky theme in G major for "Jakobs Garten": 64 steps, no harsh waves.
+fn gen_bgm_garden() -> Vec<i16> {
+    let step_samples = (0.19 * SAMPLE_RATE as f32) as usize;
+    let bass_notes: [i32; 64] = [
+        43, 43, 50, 50, 47, 47, 50, 50, 40, 40, 47, 47, 43, 43, 47, 47, 36, 36, 43, 43, 40, 40, 43,
+        43, 38, 38, 45, 45, 42, 42, 45, 45, 43, 43, 50, 50, 47, 47, 50, 50, 45, 45, 52, 52, 48, 48,
+        52, 52, 38, 38, 45, 45, 36, 36, 42, 42, 43, 43, 50, 47, 43, 43, 38, 38,
+    ];
+    let lead_notes: [i32; 64] = [
+        67, -1, 71, 74, -1, 72, 71, -1, 71, -1, 67, 64, -1, -1, 66, 67, 64, -1, 67, 72, -1, 71, 69,
+        -1, 69, -1, 66, 62, -1, -1, 64, 66, 67, -1, 71, 74, -1, 76, 74, -1, 72, -1, 69, 64, -1, -1,
+        71, 72, 74, 72, 71, 69, -1, 66, 69, -1, 67, -1, -1, 62, 67, -1, -1, -1,
+    ];
+    soft_loop(&bass_notes, &lead_notes, step_samples)
+}
+
+/// Loop for soft waves: every note fades in and out briefly, so neither note changes
+/// nor the loop point click.
+fn soft_loop(bass_notes: &[i32], lead_notes: &[i32], step_samples: usize) -> Vec<i16> {
+    const FADE_SECS: f32 = 0.008;
+    let fade = FADE_SECS * SAMPLE_RATE as f32;
+    let mut out = Vec::with_capacity(step_samples * bass_notes.len());
+    for (&bass_midi, &lead_midi) in bass_notes.iter().zip(lead_notes) {
+        for i in 0..step_samples {
+            let t = i as f32 / step_samples as f32;
+            let edge = i.min(step_samples - 1 - i) as f32;
+            let gate = (edge / fade).min(1.0);
+            let secs = i as f32 / SAMPLE_RATE as f32;
+            let tone = |midi: i32, wave: Wave, amp: f32, decay: f32| {
+                if midi < 0 {
+                    0.0
+                } else {
+                    osc(midi_to_hz(midi) * secs, wave) * amp * (1.0 - t * decay)
+                }
+            };
+            let bass = tone(bass_midi, Wave::Sine, 0.20, 0.45);
+            let lead = tone(lead_midi, Wave::Triangle, 0.13, 0.6);
+            out.push(to_i16((bass + lead) * gate));
+        }
+    }
+    out
+}
+
 fn gen_bgm_buttville() -> Vec<i16> {
     let step_dur = 0.16;
     let step_samples = (step_dur * SAMPLE_RATE as f32) as usize;
@@ -670,6 +776,16 @@ fn synth_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_garden_music_loops_without_clicks() {
+        let samples = gen_bgm_garden();
+        let jump = |a: i16, b: i16| (a as i32 - b as i32).abs();
+        let largest = samples.windows(2).map(|w| jump(w[0], w[1])).max().unwrap();
+        // A hard cut of these soft waves would jump by several thousand.
+        assert!(largest < 2_500, "largest step {largest}");
+        assert!(jump(samples[0], samples[samples.len() - 1]) < 100);
+    }
 
     #[test]
     fn test_all_sound_keys_generate_valid_non_silent_wavs() {

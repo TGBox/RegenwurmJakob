@@ -3,6 +3,7 @@
 
 mod actors;
 mod compost;
+mod garden;
 pub mod hud;
 mod overlays;
 mod special_stages;
@@ -21,6 +22,7 @@ use crate::assets::AssetManager;
 use crate::game::andy_asteroids::TunnelObstacleKind;
 use crate::game::boss::{BossAction, BossKind, BossPhase};
 use crate::game::constants::{RETRO_4_3_WIDTH, VIRTUAL_HEIGHT, VIRTUAL_WIDTH};
+use crate::game::effects::EffectsState;
 use crate::game::entities::{CatapultState, CompactorState, EnemyKind, PickupKind, ProjectileKind};
 use crate::game::level::{HazardKind, PlatformKind, PlatformStyle, StageTheme};
 use crate::game::math::Vec2 as GameVec2;
@@ -64,7 +66,14 @@ pub fn draw_frame(state: &GameState, assets: &AssetManager) {
         || (state.screen == GameScreen::Paused
             && state.paused_from_screen == GameScreen::SnotAProblem);
 
-    if in_asteroids {
+    let in_garden = state.screen == GameScreen::Garden
+        || (state.screen == GameScreen::Paused && state.paused_from_screen == GameScreen::Garden);
+
+    if garden::shows_surface(state) {
+        garden::draw_surface(state, view_w, viewport);
+    } else if in_garden {
+        garden::draw_garden(state, assets, view_w, viewport);
+    } else if in_asteroids {
         draw_andy_asteroids(state, assets, view_w, viewport);
     } else if in_snot {
         draw_snot_a_problem(state, assets, view_w, viewport);
@@ -89,7 +98,7 @@ pub fn draw_frame(state: &GameState, assets: &AssetManager) {
         draw_ghost(state);
         draw_player(state, assets);
         draw_projectiles(state);
-        draw_particles_and_texts(state, assets);
+        draw_effects(&state.effects, assets);
         draw_dark_corridor_spotlight(state, origin, view_w);
         if state.display.debug_overlay {
             draw_world_hitboxes(state);

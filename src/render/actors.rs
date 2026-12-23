@@ -407,8 +407,9 @@ pub(super) fn draw_projectiles(state: &GameState) {
     }
 }
 
-pub(super) fn draw_particles_and_texts(state: &GameState, assets: &AssetManager) {
-    for pt in &state.effects.particles {
+/// Draws particles and floating texts of any effects state in world space.
+pub(super) fn draw_effects(effects: &EffectsState, assets: &AssetManager) {
+    for pt in &effects.particles {
         let alpha = ((pt.lifetime / pt.max_lifetime).clamp(0.0, 1.0) * 255.0) as u8;
         let col = Color::from_rgba(pt.color_rgb[0], pt.color_rgb[1], pt.color_rgb[2], alpha);
         draw_rectangle(
@@ -420,7 +421,7 @@ pub(super) fn draw_particles_and_texts(state: &GameState, assets: &AssetManager)
         );
     }
 
-    for ft in &state.effects.floating_texts {
+    for ft in &effects.floating_texts {
         let alpha = ((ft.lifetime / ft.max_lifetime).clamp(0.0, 1.0) * 255.0) as u8;
         let col = Color::from_rgba(ft.color_rgb[0], ft.color_rgb[1], ft.color_rgb[2], alpha);
         assets

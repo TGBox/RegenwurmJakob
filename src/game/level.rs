@@ -28,10 +28,12 @@ pub enum StageId {
     Buttville,
     /// Original bonus stage, unlocked from the level select.
     CompostCellar,
+    /// Original puzzle game with its own rules, see `game::garden`.
+    Garden,
 }
 
 impl StageId {
-    pub const ALL: [StageId; 9] = [
+    pub const ALL: [StageId; 10] = [
         StageId::NewJunkCity,
         StageId::AndyAsteroids,
         StageId::WhatTheHeck,
@@ -41,6 +43,7 @@ impl StageId {
         StageId::ForPetesSake,
         StageId::Buttville,
         StageId::CompostCellar,
+        StageId::Garden,
     ];
 
     pub fn index(self) -> usize {
@@ -54,6 +57,7 @@ impl StageId {
             StageId::ForPetesSake => 6,
             StageId::Buttville => 7,
             StageId::CompostCellar => 8,
+            StageId::Garden => 9,
         }
     }
 
@@ -68,6 +72,7 @@ impl StageId {
             StageId::ForPetesSake => "LEVEL 6: FOR PETE'S SAKE!",
             StageId::Buttville => "LEVEL 7: BUTTVILLE (FINALE)",
             StageId::CompostCellar => "BONUS: DER KOMPOSTKELLER",
+            StageId::Garden => "NEU: JAKOBS GARTEN",
         }
     }
 
@@ -80,7 +85,7 @@ impl StageId {
             StageId::SnotAProblem => Some(StageId::LevelFive),
             StageId::LevelFive => Some(StageId::ForPetesSake),
             StageId::ForPetesSake => Some(StageId::Buttville),
-            StageId::Buttville | StageId::CompostCellar => None,
+            StageId::Buttville | StageId::CompostCellar | StageId::Garden => None,
         }
     }
 }

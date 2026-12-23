@@ -37,10 +37,13 @@ pub fn draw_hud_and_screens(
         GameScreen::Playing => draw_playing_hud(state, assets, view_w),
         GameScreen::AndyAsteroids => draw_asteroids_hud(state, assets, view_w),
         GameScreen::SnotAProblem => draw_snot_hud(state, assets, view_w),
+        GameScreen::GardenTitle => super::garden::draw_garden_title(state, assets, view_w),
+        GameScreen::Garden => super::garden::draw_garden_hud(state, assets, view_w),
         GameScreen::Paused => {
             match state.paused_from_screen {
                 GameScreen::AndyAsteroids => draw_asteroids_hud(state, assets, view_w),
                 GameScreen::SnotAProblem => draw_snot_hud(state, assets, view_w),
+                GameScreen::Garden => super::garden::draw_garden_hud(state, assets, view_w),
                 _ => draw_playing_hud(state, assets, view_w),
             }
             draw_pause_overlay(state, assets, view_w);
@@ -51,6 +54,9 @@ pub fn draw_hud_and_screens(
         GameScreen::Controls => draw_controls_screen(assets, view_w),
         GameScreen::Settings => draw_settings_screen(state, assets, view_w),
         GameScreen::GameOver => draw_game_over_screen(state, assets, view_w),
+        GameScreen::LevelClear if state.current_stage == StageId::Garden => {
+            super::garden::draw_garden_ending(state, assets, view_w)
+        }
         GameScreen::LevelClear => draw_level_clear_screen(state, assets, view_w),
         GameScreen::CampaignClear => draw_campaign_clear_screen(state, assets, view_w),
     }
@@ -158,6 +164,7 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         StageId::ForPetesSake => "FOR PETE'S SAKE!",
         StageId::Buttville => "BUTTVILLE",
         StageId::CompostCellar => "KOMPOSTKELLER",
+        StageId::Garden => "JAKOBS GARTEN",
     };
     let zone_label = if compact {
         format!("ZONE {zone}")
@@ -551,6 +558,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
 
     let items = [
         "KAMPAGNE STARTEN",
+        "JAKOBS GARTEN",
         "LEVEL-AUSWAHL",
         "BESTENLISTE",
         "STEUERUNG",
@@ -563,7 +571,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         "BEENDEN",
     ];
     for (idx, label) in items.iter().enumerate() {
-        let y = 140.0 + idx as f32 * 21.0;
+        let y = 138.0 + idx as f32 * 19.0;
         let selected = state.menu_cursor == idx;
         let color = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -911,7 +919,11 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
     );
     let items = [
         "WEITERSPIELEN",
-        "LEVEL NEUSTARTEN",
+        if state.paused_from_screen == GameScreen::Garden {
+            "RAUM NEUSTARTEN"
+        } else {
+            "LEVEL NEUSTARTEN"
+        },
         "EINSTELLUNGEN",
         if state.display.is_fullscreen {
             "FENSTERMODUS (F11)"
@@ -1020,6 +1032,7 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
         StageId::ForPetesSake => "FOR PETE'S SAKE! — PETER PUPPY SICHER NACH HAUSE!",
         StageId::Buttville => "BUTTVILLE — QUEEN SLUG-FOR-A-BUTT BESIEGT!",
         StageId::CompostCellar => "KOMPOSTKELLER — KÖNIG KNOLLGRIMM IST MUS!",
+        StageId::Garden => "ALLE RÄUME IN JAKOBS GARTEN GESCHAFFT!",
     };
     font.draw_centered_shadow(
         subtitle,

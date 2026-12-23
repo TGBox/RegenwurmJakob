@@ -45,7 +45,21 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `sfx_menu_move.wav` / `.ogg` — Menü-Navigation
 - `sfx_menu_select.wav` / `.ogg` — Menü-Auswahl
 
-### Hintergrundmusik (BGM) — 33 Audio-Keys insgesamt
+### Jakobs Garten
+
+- `sfx_tail_throw.wav` / `.ogg` — Hinterteil geworfen oder abgelegt
+- `sfx_tail_join.wav` / `.ogg` — Hinterteil angesetzt oder nachgewachsen
+- `sfx_tail_spring.wav` / `.ogg` — Sprung vom Hinterteil
+- `sfx_beetle_bite.wav` / `.ogg` — Käfer beißt zu, Maulwurf frisst
+- `sfx_gate_move.wav` / `.ogg` — Schalter gedrückt oder losgelassen
+- `sfx_dig.wav` / `.ogg` — Lockere Erde weggegraben
+- `sfx_mole_rumble.wav` / `.ogg` — Maulwurf wacht auf
+- `sfx_room_cleared.wav` / `.ogg` — Raum geschafft
+- `bgm_garden.ogg` / `.wav` — Musik im ganzen Garten, auch auf Titelseite und Abspann
+
+Sprung, Schaden, Tautropfen und Leuchtpilz nutzen die allgemeinen Klänge von oben (`sfx_jump`, `sfx_player_hurt`, `sfx_pickup`, `sfx_checkpoint`).
+
+### Hintergrundmusik (BGM) — 43 Audio-Keys insgesamt
 
 - `bgm_new_junk_city.ogg` / `.wav` — Level-1-Musik (*New Junk City*)
 - `bgm_andy_asteroids.ogg` / `.wav` — Tunnelrennen-Musik (*Andy Asteroids!*)
@@ -55,6 +69,7 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `bgm_level_five.ogg` / `.wav` — Level-5-Musik (*Labor des Professors*)
 - `bgm_for_petes_sake.ogg` / `.wav` — Level-6-Musik (*For Pete's Sake!*)
 - `bgm_buttville.ogg` / `.wav` — Level-7-Musik (*Buttville*)
+- `bgm_compost_cellar.ogg` / `.wav` — Musik im *Kompostkeller*
 - `bgm_boss.ogg` / `.wav` — Bosskampf-Musik (*Chuck* / *Evil the Cat* / *Mecha-Katze* / *Professor Chicken* / *Queen Slug*)
 
 ---

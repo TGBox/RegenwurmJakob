@@ -1,8 +1,9 @@
 //! Persistent highscore leaderboard and per-stage completion records (`save_data.cfg`).
 
+use super::garden::room::ROOM_COUNT;
 use super::ghost::GhostTrack;
 
-pub const STAGE_COUNT: usize = 9;
+pub const STAGE_COUNT: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Difficulty {
@@ -152,9 +153,39 @@ pub struct SaveData {
     pub settings: GameSettings,
     /// Best-time speedrun ghost per stage (platformer stages only).
     pub ghosts: [Option<GhostTrack>; STAGE_COUNT],
+    /// Furthest room reached in "Jakobs Garten" (index).
+    pub garden_room: usize,
+    /// Garden room to offer on the title page (index), never beyond `garden_room`.
+    pub garden_last: usize,
+    /// Best time in seconds per difficulty (by index) and garden room.
+    pub garden_best: [[Option<f32>; ROOM_COUNT]; 3],
+    /// Most dewdrops carried out of each garden room in one go.
+    pub garden_dew: [usize; ROOM_COUNT],
 }
 
 impl SaveData {
+    /// Remembers the dewdrops of a cleared room; returns whether it is a new maximum.
+    pub fn record_garden_dew(&mut self, room: usize, found: usize) -> bool {
+        match self.garden_dew.get_mut(room) {
+            Some(most) if found > *most => {
+                *most = found;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Stores the time if it beats the room record; returns whether it did.
+    pub fn record_garden_room(&mut self, level: Difficulty, room: usize, time: f32) -> bool {
+        match self.garden_best[level.index() as usize].get_mut(room) {
+            Some(best) if best.is_none_or(|old| time < old) => {
+                *best = Some(time);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Records a run into Top 5 highscores and updates per-stage best score/time if cleared.
     pub fn record_run(
         &mut self,
@@ -206,6 +237,18 @@ impl SaveData {
             self.settings.bgm_volume.min(100),
             self.settings.control_scheme.index()
         ));
+        out.push_str(&format!("garden,{}\n", self.garden_room));
+        out.push_str(&format!("garden_last,{}\n", self.garden_last));
+        for (i, found) in self.garden_dew.iter().enumerate().filter(|(_, n)| **n > 0) {
+            out.push_str(&format!("garden_dew,{i},{found}\n"));
+        }
+        for (level, rooms) in self.garden_best.iter().enumerate() {
+            for (i, best) in rooms.iter().enumerate() {
+                if let Some(time) = best {
+                    out.push_str(&format!("garden_best,{i},{time:.2},{level}\n"));
+                }
+            }
+        }
         for i in 0..STAGE_COUNT {
             let time_str = match self.best_stage_times[i] {
                 Some(t) => format!("{t:.2}"),
@@ -295,6 +338,40 @@ impl SaveData {
                         }
                     }
                 }
+                ["garden", room_s] => {
+                    if let Ok(room) = room_s.parse::<usize>() {
+                        data.garden_room = room.min(ROOM_COUNT - 1);
+                    }
+                }
+                ["garden_last", room_s] => {
+                    if let Ok(room) = room_s.parse::<usize>() {
+                        data.garden_last = room;
+                    }
+                }
+                ["garden_dew", room_s, found_s] => {
+                    if let (Ok(room), Ok(found)) =
+                        (room_s.parse::<usize>(), found_s.parse::<usize>())
+                    {
+                        if room < ROOM_COUNT {
+                            data.garden_dew[room] = found;
+                        }
+                    }
+                }
+                ["garden_best", room_s, time_s, rest @ ..] => {
+                    // Files without a difficulty column hold times from "Normal".
+                    let level = match rest {
+                        [] => Some(Difficulty::Normal.index() as usize),
+                        [level_s] => level_s.parse::<usize>().ok(),
+                        _ => None,
+                    };
+                    if let (Ok(room), Ok(time), Some(level)) =
+                        (room_s.parse::<usize>(), time_s.parse::<f32>(), level)
+                    {
+                        if room < ROOM_COUNT && level < 3 && time.is_finite() && time > 0.0 {
+                            data.garden_best[level][room] = Some(time);
+                        }
+                    }
+                }
                 ["ghost", idx_s, time_s, samples_s] => {
                     if let (Ok(idx), Ok(run_time), Some(samples)) = (
                         idx_s.parse::<usize>(),
@@ -315,6 +392,7 @@ impl SaveData {
                 .then_with(|| a.elapsed_secs.total_cmp(&b.elapsed_secs))
         });
         data.high_scores.truncate(5);
+        data.garden_last = data.garden_last.min(data.garden_room);
         data
     }
 }
@@ -372,5 +450,32 @@ mod tests {
         assert!(!decoded.completed_stages[7]);
         assert_eq!(decoded.high_scores.len(), 1);
         assert_eq!(decoded.high_scores[0].score, 999);
+    }
+
+    /// The browser build reads at most 16 KiB; long ghosts may be cut, progress must not.
+    #[test]
+    fn test_garden_progress_survives_a_truncated_browser_save() {
+        const BROWSER_READ_LIMIT: usize = 16_384;
+        let mut save = SaveData {
+            garden_room: ROOM_COUNT - 1,
+            garden_last: 4,
+            garden_dew: [2; ROOM_COUNT],
+            garden_best: [[Some(123.45); ROOM_COUNT]; 3],
+            ..Default::default()
+        };
+        for i in 0..STAGE_COUNT {
+            save.record_run(i, 999_999, 599.99, true, true);
+        }
+        let mut text = save.serialize();
+        assert!(text.len() < BROWSER_READ_LIMIT / 4, "{} bytes", text.len());
+        text.push_str(&format!("ghost,0,99.00,{}\n", "a".repeat(20_000)));
+        text.truncate(BROWSER_READ_LIMIT);
+
+        let loaded = SaveData::deserialize(&text);
+        assert_eq!(loaded.garden_room, save.garden_room);
+        assert_eq!(loaded.garden_last, save.garden_last);
+        assert_eq!(loaded.garden_dew, save.garden_dew);
+        assert_eq!(loaded.garden_best, save.garden_best);
+        assert_eq!(loaded.best_stage_times, save.best_stage_times);
     }
 }

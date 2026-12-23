@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.9.0
+
+- 2026-12-23 (f417836): feat: complete huge auto run
+
 ## SemVer v0.7.0
 
-- 2026-12-01 (a0f1b12): feat(game): add Compost Cellar bonus stage, speedrun ghost and fairness rules; split large modules
+- 2026-12-01 (66f1afb): feat(game): add Compost Cellar bonus stage, speedrun ghost and fairness rules; split large modules
 
 ## SemVer v0.5.0
 
