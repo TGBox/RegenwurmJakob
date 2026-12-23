@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   check-and-test:
@@ -49,22 +47,3 @@ jobs:
         with:
           name: regenwurm-jakob-wasm
           path: web/
-
-  deploy-pages:
-    name: Deploy WASM to GitHub Pages
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [check-and-test, build-wasm]
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: regenwurm-jakob-wasm
-          path: web/
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web/
-      - id: deployment
-        uses: actions/deploy-pages@v4
