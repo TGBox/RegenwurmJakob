@@ -81,7 +81,9 @@ impl LevelData {
             PickupKind::Atom,
             0.5,
         ));
+        checkpoints.push(Checkpoint::new(1090.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(3240.0, FLOOR_Y));
+        checkpoints.push(Checkpoint::new(4460.0, FLOOR_Y));
 
         // Crater 2 (3400..3660)
         platforms.push(Platform::solid(
@@ -165,6 +167,8 @@ impl LevelData {
             submarine_docks: Vec::new(),
             hamster_mounts: Vec::new(),
             peter_spawn: Some((Vec2::new(150.0, FLOOR_Y - 28.0), house_x)),
+            trumpets: Vec::new(),
+            pipes: Vec::new(),
             dark_zones: Vec::new(),
             cow_catapult: CowCatapult::new(-2000.0, FLOOR_Y),
             enemies,

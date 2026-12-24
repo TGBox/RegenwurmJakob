@@ -1,10 +1,14 @@
 //! World actors: enemies, pickups, set pieces, escort and boss updates.
 
-/// Distance at which a mold spore puffs out its spore ring.
-const MOLD_SPORE_TRIGGER_RANGE: f32 = 120.0;
 /// How long a hit woodlouse stays curled up (and invulnerable) before uncurling.
 const WOODLOUSE_CURL_TIME: f32 = 1.4;
 
+use super::boss::BossAction;
+use super::constants::{
+    DUMPLING_GRAVITY, DUMPLING_HYDRANT_HOP, DUMPLING_KICK_X, DUMPLING_KICK_Y, ENTRANCE_ROAR_SECS,
+    ENTRANCE_SECS, HOMECOMING_SECS, HOMECOMING_SPLASH,
+};
+use super::entities::{Enemy, TrumpetState, SHOT_WINDUP};
 use super::*;
 
 impl GameState {
@@ -126,11 +130,16 @@ impl GameState {
         let on_hamster = self.player.on_hamster;
         let mut contact_damage_dir = None;
         let mut new_projectiles: Vec<Projectile> = Vec::new();
-        let mut fired_fireball = false;
+        let mut shot_sounds = Vec::new();
         let mut trampled_hits: Vec<(Vec2, u32, bool)> = Vec::new();
 
         for enemy in &mut self.level.enemies {
             if !enemy.alive {
+                if enemy.tumble > 0.0 {
+                    enemy.tumble -= dt;
+                    enemy.vel.y += 1100.0 * dt;
+                    enemy.pos += enemy.vel * dt;
+                }
                 continue;
             }
             if enemy.flash_timer > 0.0 {
@@ -138,16 +147,26 @@ impl GameState {
             }
             enemy.state_timer += dt;
             enemy.attack_cooldown = (enemy.attack_cooldown - dt).max(0.0);
+            let distance = enemy.center().distance(player_center);
+            let mut fires = false;
+            if let Some((range, pause)) = enemy.shot_timing() {
+                if distance >= range {
+                    // Whoever comes into range first sees the shooter wind up.
+                    enemy.attack_cooldown = enemy.attack_cooldown.max(SHOT_WINDUP);
+                } else if enemy.attack_cooldown <= 0.0 {
+                    enemy.attack_cooldown = pause;
+                    fires = true;
+                }
+            }
 
             match enemy.kind {
                 EnemyKind::PsychoCrow | EnemyKind::DemonImp => {
-                    let dist = enemy.center().distance(player_center);
                     let swoop_speed = if enemy.kind == EnemyKind::DemonImp {
                         185.0
                     } else {
                         165.0
                     };
-                    if dist < 245.0 && enemy.attack_cooldown <= 0.0 {
+                    if distance < 245.0 && enemy.attack_cooldown <= 0.0 {
                         enemy.aggro = true;
                     }
                     if enemy.aggro {
@@ -160,7 +179,7 @@ impl GameState {
                         } else {
                             Facing::Left
                         };
-                        if dist < 52.0 || enemy.state_timer > 2.2 {
+                        if distance < 52.0 || enemy.state_timer > 2.2 {
                             enemy.aggro = false;
                             enemy.attack_cooldown = 1.5;
                             enemy.state_timer = 0.0;
@@ -213,7 +232,10 @@ impl GameState {
                         enemy.vel.x = -150.0;
                     }
                     enemy.pos.x += enemy.vel.x * dt;
-                    enemy.pos.y = enemy.home_pos.y - (enemy.state_timer * 5.0).sin().abs() * 26.0;
+                    let ground_y = enemy.home_pos.y + enemy.size.y;
+                    let lift = terrain::lift_at(&self.hills, enemy.center().x, ground_y);
+                    let hop = (enemy.state_timer * 5.0).sin().abs() * 26.0;
+                    enemy.pos.y = enemy.home_pos.y - hop - lift;
                     enemy.facing = if enemy.vel.x >= 0.0 {
                         Facing::Right
                     } else {
@@ -233,10 +255,7 @@ impl GameState {
                     } else {
                         Facing::Left
                     };
-                    if enemy.center().distance(player_center) < 340.0
-                        && enemy.attack_cooldown <= 0.0
-                    {
-                        enemy.attack_cooldown = 1.9;
+                    if fires {
                         let dir_sign = enemy.facing.sign();
                         new_projectiles.push(Projectile {
                             pos: Vec2::new(enemy.center().x + dir_sign * 14.0, enemy.pos.y + 14.0),
@@ -249,12 +268,11 @@ impl GameState {
                             gravity_scale: 0.25,
                             alive: true,
                         });
-                        fired_fireball = true;
+                        shot_sounds.push(GameEvent::FireballFired);
                     }
                 }
                 EnemyKind::TubeFish => {
-                    let dist = enemy.center().distance(player_center);
-                    if dist < 210.0 {
+                    if distance < 210.0 {
                         let dir = (player_center - enemy.center()).normalized_or_zero();
                         enemy.vel = dir * 130.0;
                         enemy.pos += enemy.vel * dt;
@@ -312,10 +330,8 @@ impl GameState {
                     } else {
                         Facing::Left
                     };
-                    if enemy.center().distance(player_center) < 330.0
-                        && enemy.attack_cooldown <= 0.0
-                    {
-                        enemy.attack_cooldown = 2.0;
+                    if fires {
+                        shot_sounds.push(GameEvent::AcidSpat);
                         let dir = (player_center - enemy.center()).normalized_or_zero();
                         new_projectiles.push(Projectile {
                             pos: enemy.center() + dir * 16.0,
@@ -338,10 +354,8 @@ impl GameState {
                     }
                     enemy.pos.x += enemy.vel.x * dt;
                     enemy.pos.y = enemy.home_pos.y + (enemy.state_timer * 1.8).sin() * 24.0;
-                    if enemy.center().distance(player_center) < MOLD_SPORE_TRIGGER_RANGE
-                        && enemy.attack_cooldown <= 0.0
-                    {
-                        enemy.attack_cooldown = 2.6;
+                    if fires {
+                        shot_sounds.push(GameEvent::SporesPuffed);
                         for i in 0..6 {
                             let angle = i as f32 * std::f32::consts::TAU / 6.0;
                             new_projectiles.push(Projectile {
@@ -391,8 +405,7 @@ impl GameState {
                     };
                 }
                 EnemyKind::HiveWasp => {
-                    let dist = enemy.center().distance(player_center);
-                    if dist < 240.0 {
+                    if distance < 240.0 {
                         let dir = (player_center - enemy.center()).normalized_or_zero();
                         enemy.vel = dir * 175.0;
                         enemy.pos += enemy.vel * dt;
@@ -413,6 +426,18 @@ impl GameState {
                 }
             }
 
+            if terrain::walks_on_hills(enemy.kind) {
+                let ground_y = enemy.home_pos.y + enemy.size.y;
+                let lift = terrain::lift_at(&self.hills, enemy.center().x, ground_y);
+                // The mutant has just set its hop above level ground, the others never leave it.
+                let level_y = if enemy.kind == EnemyKind::LabMutant {
+                    enemy.pos.y
+                } else {
+                    enemy.home_pos.y
+                };
+                enemy.pos.y = level_y - lift;
+            }
+
             if player_box.intersects(enemy.bounds()) {
                 if on_hamster {
                     let killed = enemy.damage(3);
@@ -429,17 +454,58 @@ impl GameState {
         }
 
         self.projectiles.extend(new_projectiles);
-        if fired_fireball {
-            self.events.push(GameEvent::FireballFired);
-        }
+        self.events.append(&mut shot_sounds);
 
         for (center, score_value, killed) in trampled_hits {
             self.on_enemy_damaged(center, score_value, killed);
+            if killed {
+                self.player.slurped += 1;
+                let bonus = 50 * self.player.slurped;
+                self.score += bonus;
+                // Only the newest count stays readable.
+                self.effects
+                    .floating_texts
+                    .retain(|t| !t.text.starts_with("SCHLÜRF"));
+                self.effects.spawn_floating_text(
+                    self.player.center() - Vec2::new(0.0, 62.0),
+                    format!("SCHLÜRF x{}! +{bonus}", self.player.slurped),
+                    [255, 215, 110],
+                    0.9,
+                );
+            }
         }
 
         if let Some(dir) = contact_damage_dir {
             self.damage_player(15, dir);
         }
+    }
+
+    /// True while a head attack would carry the dumpling over the crater ahead of it.
+    pub fn dumpling_wants_kick(&self) -> bool {
+        const AIR_SECS: f32 = -2.0 * DUMPLING_KICK_Y / DUMPLING_GRAVITY;
+        let Some(dumpling) = &self.peter_puppy else {
+            return false;
+        };
+        let body = dumpling.bounds();
+        dumpling.on_ground
+            && dumpling.monster_timer <= 0.0
+            && self.level.hazards.iter().any(|h| {
+                let lands_at = body.right() + DUMPLING_KICK_X * AIR_SECS;
+                body.x < h.rect.x && lands_at > h.rect.right() + 8.0
+            })
+    }
+
+    /// Alone it does not dare to step into a crater and stops at the edge until Jakob is back.
+    fn dumpling_waits(&self, dumpling: &PeterPuppy) -> bool {
+        const EDGE: f32 = 45.0;
+        const ALONE: f32 = 300.0;
+        let body = dumpling.bounds();
+        (self.player.center().x - body.center().x).abs() > ALONE
+            && self
+                .level
+                .hazards
+                .iter()
+                .any(|h| (0.0..EDGE).contains(&(h.rect.x - body.right())))
     }
 
     pub(super) fn update_peter_puppy(&mut self, dt: f32) {
@@ -468,7 +534,7 @@ impl GameState {
                 peter.vel.y = -320.0;
                 peter.on_ground = false;
             }
-            peter.vel.y = (peter.vel.y + 980.0 * dt).min(540.0);
+            peter.vel.y = (peter.vel.y + DUMPLING_GRAVITY * dt).min(540.0);
             peter.pos += peter.vel * dt;
 
             for plat in &self.level.platforms {
@@ -498,12 +564,12 @@ impl GameState {
             if let Some(whip_box) = self.player.whip_hitbox() {
                 if whip_box.intersects(peter.bounds()) {
                     peter.whip_cooldown = 0.45;
-                    peter.vel = Vec2::new(225.0, -420.0);
+                    peter.vel = Vec2::new(DUMPLING_KICK_X, DUMPLING_KICK_Y);
                     peter.on_ground = false;
                     self.score += 150;
                     self.effects.spawn_floating_text(
                         peter.center(),
-                        "WUFF! +150",
+                        "PLOPP! +150",
                         [255, 225, 120],
                         0.85,
                     );
@@ -513,9 +579,20 @@ impl GameState {
         }
 
         if peter.on_ground {
-            peter.vel.x = approach(peter.vel.x, 74.0, 420.0 * dt);
+            let pace = if self.dumpling_waits(&peter) {
+                0.0
+            } else {
+                74.0
+            };
+            peter.vel.x = approach(peter.vel.x, pace, 420.0 * dt);
         }
-        peter.vel.y = (peter.vel.y + 980.0 * dt).min(560.0);
+        let sprayed = self.level.trumpets.iter().any(|hydrant| {
+            hydrant.state() == TrumpetState::Blowing && hydrant.column().intersects(peter.bounds())
+        });
+        if sprayed && peter.on_ground {
+            peter.vel.y = DUMPLING_HYDRANT_HOP;
+        }
+        peter.vel.y = (peter.vel.y + DUMPLING_GRAVITY * dt).min(560.0);
         peter.pos += peter.vel * dt;
         peter.on_ground = false;
         let p_rect = peter.bounds();
@@ -529,6 +606,19 @@ impl GameState {
                 peter.on_ground = true;
                 peter.safe_pos = Vec2::new((peter.pos.x - 16.0).max(80.0), peter.pos.y);
                 break;
+            }
+        }
+
+        // Hills lift him like everybody else.
+        for plat in &self.level.platforms {
+            let lift = terrain::lift_at(&self.hills, peter.center().x, plat.rect.y);
+            let surface = plat.rect.y - lift;
+            let feet = peter.bounds().bottom();
+            let close = feet <= plat.rect.y + 2.0 && feet >= surface - terrain::STICK;
+            if lift > 0.0 && close && peter.vel.y >= 0.0 {
+                peter.pos.y = surface - peter.size.y;
+                peter.vel.y = 0.0;
+                peter.on_ground = true;
             }
         }
 
@@ -558,7 +648,7 @@ impl GameState {
             peter.on_ground = false;
             self.effects.spawn_floating_text(
                 peter.center(),
-                "GRRR! MONSTER-PETE!",
+                "GRRR! MONSTER-KNÖDEL!",
                 [255, 110, 110],
                 1.2,
             );
@@ -570,14 +660,86 @@ impl GameState {
         if peter.pos.x >= peter.house_x {
             peter.reached_house = true;
             self.score += 2500;
-            self.show_toast("PETER GERETTET!", 2.5);
+            self.show_toast("KNÖDEL GERETTET!", 2.5);
+            self.events.push(GameEvent::PeterWhipped);
+            self.homecoming = Some(0.0);
+        }
+
+        self.peter_puppy = Some(peter);
+    }
+
+    /// The dumpling jumps into its pot while everything else waits. Returns whether it does.
+    pub(super) fn run_homecoming(&mut self, dt: f32, input: &InputState) -> bool {
+        let Some(before) = self.homecoming else {
+            return false;
+        };
+        let age = before + dt;
+        self.homecoming = Some(age);
+        if before < HOMECOMING_SPLASH && age >= HOMECOMING_SPLASH {
+            self.events.push(GameEvent::Splash);
+            self.camera.add_trauma(0.4);
+            if let Some(dumpling) = &self.peter_puppy {
+                let pot = Vec2::new(dumpling.house_x + 28.0, dumpling.pos.y - 48.0);
+                let above = pot - Vec2::new(0.0, 46.0);
+                for (color, speed) in [([255, 190, 95], 340.0), ([250, 235, 200], 220.0)] {
+                    self.effects.spawn_burst(
+                        pot,
+                        14,
+                        ParticleKind::Plasma,
+                        color,
+                        (70.0, speed),
+                        0.8,
+                        420.0,
+                    );
+                }
+                self.effects
+                    .spawn_floating_text(above, "PLATSCH! DAHEIM!", [255, 235, 120], 1.7);
+            }
+        }
+        let skipped = before > HOMECOMING_SPLASH && (input.jump_pressed || input.shoot_pressed);
+        if age >= HOMECOMING_SECS || skipped {
             self.events.push(GameEvent::BossDefeated);
             self.record_run(true);
             self.screen = GameScreen::LevelClear;
             self.menu_cursor = 0;
         }
+        true
+    }
 
-        self.peter_puppy = Some(peter);
+    /// Two wasps for the queen, as long as there are not too many of them.
+    fn summon_wasps(&mut self) {
+        const MOST: usize = 3;
+        let arena = (self.boss.arena_min_x, self.boss.arena_max_x);
+        for side in [-1.0, 1.0] {
+            let flying =
+                |e: &&Enemy| e.alive && e.kind == EnemyKind::HiveWasp && e.home_pos.x > arena.0;
+            if self.level.enemies.iter().filter(flying).count() >= MOST {
+                return;
+            }
+            let id = self.level.enemies.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+            let at = Vec2::new(
+                (self.boss.center().x + side * 90.0).clamp(arena.0 + 10.0, arena.1 - 40.0),
+                self.boss.floor_y - 165.0,
+            );
+            let wasp = Enemy::new(id, EnemyKind::HiveWasp, at, arena.0 + 10.0, arena.1 - 40.0);
+            self.level.enemies.push(wasp);
+        }
+        self.events.push(GameEvent::BossRoar);
+    }
+
+    /// The world stands still while the camera visits the boss. Returns whether it does.
+    pub(super) fn run_boss_entrance(&mut self, dt: f32) -> bool {
+        let Some(left) = self.boss_entrance.filter(|left| *left > 0.0) else {
+            return false;
+        };
+        let after = (left - dt).max(0.0);
+        self.boss_entrance = Some(after);
+        let roar_at = ENTRANCE_SECS - ENTRANCE_ROAR_SECS;
+        if left > roar_at && after <= roar_at {
+            self.events.push(GameEvent::BossRoar);
+            self.camera.add_trauma(0.55);
+        }
+        true
     }
 
     pub(super) fn update_boss_and_finale(&mut self, dt: f32) {
@@ -587,10 +749,18 @@ impl GameState {
         {
             self.boss_arena_locked = true;
             self.camera.locked_bounds = Some(self.level.boss_arena_bounds);
-            if self.boss.activate() {
+            if self.boss.activate() && self.boss_entrance.is_some() {
                 self.events.push(GameEvent::BossRoar);
                 self.camera.add_trauma(0.45);
             }
+        }
+        // Not in mid-air, Jakob would hang there all the time.
+        if self.boss_entrance.is_none()
+            && self.player.on_ground
+            && self.boss.active
+            && self.boss.action == BossAction::Intro
+        {
+            self.boss_entrance = Some(ENTRANCE_SECS);
         }
 
         let signal = self
@@ -615,6 +785,10 @@ impl GameState {
                     260.0,
                 );
             }
+            BossStepSignal::Hopped => {
+                self.events.push(GameEvent::DecorHit);
+            }
+            BossStepSignal::Summon => self.summon_wasps(),
             BossStepSignal::Fireball => {
                 self.events.push(GameEvent::FireballFired);
             }
@@ -639,6 +813,8 @@ impl GameState {
                     .trigger(self.boss.center().x, self.boss.floor_y);
             }
         }
+
+        self.boss_talk.update(dt, &self.boss);
 
         // Boss contact damage while active and alive.
         if self.boss.active

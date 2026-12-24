@@ -2,8 +2,8 @@
 
 use super::constants::{
     HURT_DURATION, INVULN_DURATION, MAX_SUPER_HEALTH, PLASMA_REGEN_CAP, PLAYER_CROUCH_HEIGHT,
-    PLAYER_HEIGHT, PLAYER_WIDTH, START_HEALTH, START_LIVES, WHIP_ACTIVE_END, WHIP_ACTIVE_START,
-    WHIP_DURATION, WHIP_REACH,
+    PLAYER_HEIGHT, PLAYER_WIDTH, RESPAWN_INVULN, START_HEALTH, START_LIVES, WHIP_ACTIVE_END,
+    WHIP_ACTIVE_START, WHIP_DURATION, WHIP_REACH,
 };
 use super::math::{approach, Rect, Vec2};
 
@@ -65,6 +65,29 @@ pub enum PlayerAnimState {
     Dead,
 }
 
+/// Hit area of the head attack: a chain of squares from the body along the attack direction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WhipArea {
+    pub squares: [Rect; 4],
+}
+
+impl WhipArea {
+    fn new(from: Vec2, dir: Vec2) -> Self {
+        const SIZE: f32 = 28.0;
+        let first = PLAYER_WIDTH * 0.5 + SIZE * 0.5 - 4.0;
+        let last = PLAYER_WIDTH * 0.5 + WHIP_REACH - SIZE * 0.5 - 4.0;
+        let squares = std::array::from_fn(|i| {
+            let along = first + (last - first) * i as f32 / 3.0;
+            Rect::from_center(from + dir * along, SIZE, SIZE)
+        });
+        Self { squares }
+    }
+
+    pub fn intersects(&self, other: Rect) -> bool {
+        self.squares.iter().any(|s| s.intersects(other))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WhipSwing {
     pub hook_index: usize,
@@ -73,6 +96,13 @@ pub struct WhipSwing {
     pub angle: f32,
     pub angular_vel: f32,
     pub hold_timer: f32,
+}
+
+/// Jakob on his way through a `FlushPipe` of the level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PipeRide {
+    pub index: usize,
+    pub way: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +122,10 @@ pub struct Player {
     pub whip_timer: f32,
     pub whip_cooldown: f32,
     pub whip_hit_used: bool,
+    /// The current strike has a target, so no hook may interrupt it.
+    pub whip_has_target: bool,
+    /// Direction of the current head attack, fixed when it starts.
+    pub whip_dir: AimDir,
     pub swing: Option<WhipSwing>,
     pub swing_cooldown: f32,
     pub health: i32,
@@ -102,14 +136,21 @@ pub struct Player {
     pub hurt_timer: f32,
     pub anim_state: PlayerAnimState,
     pub anim_time: f32,
+    /// How long Jakob has been standing around without doing anything.
+    pub idle_time: f32,
     pub scale_x: f32,
     pub scale_y: f32,
+    /// Visual tilt that follows the slope under Jakob's feet with a short delay.
+    pub lean: f32,
     pub muzzle_flash_timer: f32,
+    pub pipe: Option<PipeRide>,
     pub in_submarine: bool,
     pub sub_oxygen: f32,
     pub sub_hull: f32,
     pub sub_wall_cooldown: f32,
     pub on_hamster: bool,
+    /// Enemies swallowed in a row during the current ride.
+    pub slurped: u32,
 }
 
 impl Player {
@@ -130,6 +171,8 @@ impl Player {
             whip_timer: 0.0,
             whip_cooldown: 0.0,
             whip_hit_used: false,
+            whip_has_target: false,
+            whip_dir: AimDir::Right,
             swing: None,
             swing_cooldown: 0.0,
             health: START_HEALTH,
@@ -140,14 +183,18 @@ impl Player {
             hurt_timer: 0.0,
             anim_state: PlayerAnimState::Idle,
             anim_time: 0.0,
+            idle_time: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
+            lean: 0.0,
             muzzle_flash_timer: 0.0,
+            pipe: None,
             in_submarine: false,
             sub_oxygen: 100.0,
             sub_hull: 100.0,
             sub_wall_cooldown: 0.0,
             on_hamster: false,
+            slurped: 0,
         }
     }
 
@@ -168,16 +215,18 @@ impl Player {
         self.swing = None;
         self.health = START_HEALTH;
         self.plasma_ammo = self.plasma_ammo.max(PLASMA_REGEN_CAP as f32);
-        self.invuln_timer = INVULN_DURATION;
+        self.invuln_timer = RESPAWN_INVULN;
         self.hurt_timer = 0.0;
         self.anim_state = PlayerAnimState::Idle;
         self.scale_x = 1.0;
         self.scale_y = 1.0;
+        self.pipe = None;
         self.in_submarine = false;
         self.sub_oxygen = 100.0;
         self.sub_hull = 100.0;
         self.sub_wall_cooldown = 0.0;
         self.on_hamster = false;
+        self.slurped = 0;
     }
 
     pub fn current_height(&self) -> f32 {
@@ -231,8 +280,19 @@ impl Player {
         Vec2::new(c.x + dir.x * 16.0, c.y - 4.0 + dir.y * 14.0)
     }
 
-    /// Returns the active whip attack hitbox during the strike window.
-    pub fn whip_hitbox(&self) -> Option<Rect> {
+    /// Direction of a head attack: like aiming, but "down" on the ground hits diagonally.
+    pub fn resolve_whip_dir(move_x: i8, move_y: i8, on_ground: bool, facing: Facing) -> AimDir {
+        if on_ground && move_y > 0 {
+            return match facing {
+                Facing::Right => AimDir::DownRight,
+                Facing::Left => AimDir::DownLeft,
+            };
+        }
+        Self::resolve_aim_dir(move_x, move_y, on_ground, facing)
+    }
+
+    /// Returns the area hit by the head attack during its strike window.
+    pub fn whip_hitbox(&self) -> Option<WhipArea> {
         if self.whip_timer <= 0.0 || self.swing.is_some() {
             return None;
         }
@@ -240,14 +300,12 @@ impl Player {
         if !(WHIP_ACTIVE_START..=WHIP_ACTIVE_END).contains(&elapsed) {
             return None;
         }
-        let body = self.hitbox();
-        let x = match self.facing {
-            Facing::Right => body.right() - 4.0,
-            Facing::Left => body.x - WHIP_REACH + 4.0,
-        };
-        let whip_h = 28.0;
-        let y = body.y + (body.h - whip_h) * 0.5;
-        Some(Rect::new(x, y, WHIP_REACH, whip_h))
+        Some(self.whip_area(self.whip_dir))
+    }
+
+    /// Area a head attack in this direction would hit.
+    pub fn whip_area(&self, dir: AimDir) -> WhipArea {
+        WhipArea::new(self.center(), dir.vector())
     }
 
     /// Applies damage if the player is vulnerable; returns `true` when hit.
@@ -306,5 +364,7 @@ impl Player {
         } else {
             PlayerAnimState::Idle
         };
+        let busy = self.anim_state != PlayerAnimState::Idle || self.muzzle_flash_timer > 0.0;
+        self.idle_time = if busy { 0.0 } else { self.idle_time + dt };
     }
 }

@@ -1,19 +1,30 @@
 //! Player movement: platforming, whip swing, submarine, collisions and level hazards.
 
+use super::constants::{
+    FLUSH_EXIT_SPEED, FLUSH_SPEED, FLUSH_WATER, SUB_SAFE_SPEED, TRUMPET_PUSH, TRUMPET_SPEED,
+};
+use super::entities::TrumpetState;
+use super::level::HazardKind;
+use super::level::StageTheme;
+use super::player::{AimDir, PipeRide};
 use super::*;
 
 impl GameState {
     pub(super) fn update_moving_platforms_and_compactors(&mut self, dt: f32) {
         let player_box = self.player.hitbox();
         for plat in &mut self.level.moving_platforms {
-            plat.update(dt);
             // Carry player if standing cleanly on top of this moving platform.
-            let prev_rect = Rect::new(plat.prev_pos.x, plat.prev_pos.y, plat.size.x, plat.size.y);
+            let rect = plat.rect();
             let on_top = self.player.on_ground
                 && self.player.swing.is_none()
-                && player_box.right() > prev_rect.x + 2.0
-                && player_box.x < prev_rect.right() - 2.0
-                && (player_box.bottom() - prev_rect.y).abs() <= 4.5;
+                && player_box.right() > rect.x + 2.0
+                && player_box.x < rect.right() - 2.0
+                && (player_box.bottom() - rect.y).abs() <= 4.5;
+            if plat.sinks {
+                plat.sink(dt, on_top);
+            } else {
+                plat.update(dt);
+            }
             if on_top {
                 self.player.pos += plat.delta();
             }
@@ -21,6 +32,17 @@ impl GameState {
 
         for tire in &mut self.level.tire_stacks {
             tire.compression = approach(tire.compression, 0.0, 4.5 * dt);
+        }
+
+        for trumpet in &mut self.level.trumpets {
+            if trumpet.update(dt) && (trumpet.pos.x - self.player.pos.x).abs() < 420.0 {
+                self.events
+                    .push(if self.level.theme == StageTheme::PlanetSurface {
+                        GameEvent::Flushed
+                    } else {
+                        GameEvent::TrumpetBlast
+                    });
+            }
         }
 
         for comp in &mut self.level.compactors {
@@ -40,6 +62,49 @@ impl GameState {
         }
     }
 
+    /// Drops fly out of a liquid that Jakob falls into, sparks out of live scrap.
+    fn splash(&mut self, kind: HazardKind, surface: f32) {
+        let color = match kind {
+            HazardKind::ToxicOil => [158, 235, 46],
+            HazardKind::Lava => [255, 150, 40],
+            HazardKind::AcidVat => [255, 200, 80],
+            HazardKind::RotSludge => [150, 146, 56],
+            HazardKind::ElectricScrap => [150, 235, 255],
+            HazardKind::UnderwaterMine | HazardKind::MeteorCrater | HazardKind::HiveThorns => {
+                return;
+            }
+        };
+        if kind != HazardKind::ElectricScrap {
+            self.events.push(GameEvent::Splash);
+        }
+        let origin = Vec2::new(self.player.center().x, surface - 6.0);
+        self.effects.spawn_fountain(origin, color);
+    }
+
+    /// Rushes through a pipe and shoots out of its end.
+    fn ride_pipe(&mut self, dt: f32, ride: PipeRide) {
+        let way = ride.way + FLUSH_SPEED * dt;
+        let pipe = &self.level.pipes[ride.index];
+        let to_corner = self.player.pos - self.player.center();
+        // Nobody can touch him in there, nor right after he has come out.
+        self.player.invuln_timer = self.player.invuln_timer.max(0.35);
+        if let Some((at, _)) = pipe.at(way) {
+            self.player.pipe = Some(PipeRide { way, ..ride });
+            self.player.pos = at + to_corner;
+            self.player.vel = Vec2::zero();
+            return;
+        }
+        let (at, dir) = pipe.outlet();
+        self.player.pipe = None;
+        self.player.pos = at + to_corner;
+        self.player.vel = dir * FLUSH_EXIT_SPEED;
+        self.player.on_ground = false;
+        self.player.scale_x = 0.72;
+        self.player.scale_y = 1.34;
+        self.events.push(GameEvent::Splash);
+        self.effects.spawn_fountain(at, FLUSH_WATER);
+    }
+
     pub(super) fn update_player(&mut self, dt: f32, input: &InputState) {
         let move_x: i8 = (input.right as i8) - (input.left as i8);
         let move_y: i8 = (input.down as i8) - (input.up as i8);
@@ -57,6 +122,11 @@ impl GameState {
         if (self.player.plasma_ammo as i32) < PLASMA_REGEN_CAP {
             self.player.plasma_ammo =
                 (self.player.plasma_ammo + PLASMA_REGEN_PER_SEC * dt).min(PLASMA_REGEN_CAP as f32);
+        }
+
+        if let Some(ride) = self.player.pipe {
+            self.ride_pipe(dt, ride);
+            return;
         }
 
         if move_x > 0 {
@@ -80,16 +150,23 @@ impl GameState {
 
         // Whip strike OR Hook Latch (works from both ground & air!).
         if input.whip_pressed && self.player.hurt_timer <= 0.0 {
+            let dir =
+                Player::resolve_whip_dir(move_x, move_y, self.player.on_ground, self.player.facing);
+            // In the air the hook comes first: it may be all that is left above a pit.
+            let has_target = self.player.on_ground && self.whip_finds_target(dir);
             if let Some(swing) = self.player.swing {
                 if swing.hold_timer >= WHIP_SWING_MIN_HOLD_TIME {
                     self.release_whip_swing(false);
                 }
-            } else if self.player.swing_cooldown <= 0.0 && self.try_latch_whip_hook() {
+            } else if !has_target && self.player.swing_cooldown <= 0.0 && self.try_latch_whip_hook()
+            {
                 self.events.push(GameEvent::WhipLatch);
             } else if self.player.whip_cooldown <= 0.0 {
                 self.player.whip_timer = WHIP_DURATION;
                 self.player.whip_cooldown = WHIP_COOLDOWN;
                 self.player.whip_hit_used = false;
+                self.player.whip_has_target = has_target;
+                self.player.whip_dir = dir;
                 self.events.push(GameEvent::WhipCrack);
             }
         }
@@ -98,6 +175,7 @@ impl GameState {
         if self.player.swing.is_none()
             && self.player.swing_cooldown <= 0.0
             && self.player.hurt_timer <= 0.0
+            && !(self.player.whip_timer > 0.0 && self.player.whip_has_target)
             && (input.whip_held || self.player.whip_timer > 0.0)
             && self.try_latch_whip_hook()
         {
@@ -126,7 +204,7 @@ impl GameState {
             self.update_platformer_physics(dt, move_x, move_y, input);
         }
 
-        self.check_environmental_interactions();
+        self.check_environmental_interactions(dt);
         self.player.update_visual_state(dt);
     }
 
@@ -147,7 +225,8 @@ impl GameState {
         self.player.crouching = false;
         self.player.helicopter_active = false;
 
-        let mut bumped = false;
+        // Speed of the hardest contact; gliding along a wall does no harm.
+        let mut impact = 0.0_f32;
         self.player.pos.x += self.player.vel.x * dt;
         let mut p_box = self.player.hitbox();
         for plat in &self.level.platforms {
@@ -157,8 +236,8 @@ impl GameState {
                 } else {
                     self.player.pos.x = plat.rect.right();
                 }
+                impact = impact.max(self.player.vel.x.abs());
                 self.player.vel.x = -self.player.vel.x * 0.55;
-                bumped = true;
                 p_box = self.player.hitbox();
             }
         }
@@ -172,13 +251,13 @@ impl GameState {
                 } else {
                     self.player.pos.y = plat.rect.bottom();
                 }
+                impact = impact.max(self.player.vel.y.abs());
                 self.player.vel.y = -self.player.vel.y * 0.55;
-                bumped = true;
                 p_box = self.player.hitbox();
             }
         }
 
-        if bumped && self.player.sub_wall_cooldown <= 0.0 {
+        if impact > SUB_SAFE_SPEED && self.player.sub_wall_cooldown <= 0.0 {
             self.player.sub_wall_cooldown = 0.55;
             self.player.sub_hull = (self.player.sub_hull - 18.0).max(0.0);
             self.camera.add_trauma(0.32);
@@ -187,6 +266,24 @@ impl GameState {
                 self.player.health = 0;
             }
         }
+        self.follow_hills(false);
+        self.player.on_ground = false;
+    }
+
+    /// True if a head attack in this direction would hit an enemy, the boss or the dumpling.
+    fn whip_finds_target(&self, dir: AimDir) -> bool {
+        let area = self.player.whip_area(dir);
+        let boss = self.boss.active && self.boss.phase != BossPhase::Defeated;
+        (boss && area.intersects(self.boss.hurtbox()))
+            || self
+                .level
+                .enemies
+                .iter()
+                .any(|e| e.alive && area.intersects(e.hurtbox()))
+            || self
+                .peter_puppy
+                .as_ref()
+                .is_some_and(|d| d.monster_timer <= 0.0 && area.intersects(d.bounds()))
     }
 
     pub(super) fn try_latch_whip_hook(&mut self) -> bool {
@@ -408,6 +505,42 @@ impl GameState {
         self.move_and_collide_player(dt);
     }
 
+    /// Keeps Jakob on top of the hills: slopes push him up and he sticks to them on the way down.
+    pub(super) fn follow_hills(&mut self, was_on_ground: bool) {
+        let feet = self.player.hitbox().bottom();
+        let x = self.player.center().x;
+        // Blocks may overlap; the uppermost one is the ground Jakob stands on.
+        let ground = self
+            .level
+            .platforms
+            .iter()
+            .map(|p| p.rect)
+            .filter(|r| x > r.x && x < r.right() && feet <= r.y + 2.0 && feet > r.y - 60.0)
+            .min_by(|a, b| a.y.total_cmp(&b.y));
+        let Some(ground) = ground else {
+            return;
+        };
+        let lift = terrain::lift_at(&self.hills, x, ground.y);
+        if lift <= 0.0 {
+            return;
+        }
+        let surface = ground.y - lift;
+        let falling = self.player.vel.y >= 0.0;
+        let reach = if was_on_ground && falling {
+            terrain::STICK
+        } else {
+            0.0
+        };
+        if feet < surface - reach {
+            return;
+        }
+        self.player.pos.y = surface - PLAYER_HEIGHT;
+        if falling {
+            self.player.vel.y = 0.0;
+            self.player.on_ground = true;
+        }
+    }
+
     pub(super) fn standing_on_one_way(&self) -> bool {
         let foot_y = self.player.hitbox().bottom();
         let left = self.player.pos.x + 2.0;
@@ -519,6 +652,16 @@ impl GameState {
         }
 
         // Landing squash feedback.
+        self.follow_hills(was_on_ground);
+        let feet = Vec2::new(self.player.center().x, self.player.hitbox().bottom());
+        // Less than the slope: he keeps his balance.
+        let lean = if self.player.on_ground {
+            terrain::tilt_at(&self.hills, feet) * 0.5
+        } else {
+            0.0
+        };
+        self.player.lean = approach(self.player.lean, lean, 1.8 * dt);
+
         if !was_on_ground && self.player.on_ground && prev_vy > 180.0 {
             self.player.scale_x = 1.24;
             self.player.scale_y = 0.78;
@@ -534,7 +677,7 @@ impl GameState {
         }
     }
 
-    pub(super) fn check_environmental_interactions(&mut self) {
+    pub(super) fn check_environmental_interactions(&mut self, dt: f32) {
         let p_box = self.player.hitbox();
 
         // Tire Stack bouncing!
@@ -566,6 +709,32 @@ impl GameState {
             }
         }
 
+        let blown = self.level.trumpets.iter().any(|t| {
+            let air = t.column();
+            t.state() == TrumpetState::Blowing && p_box.intersects(air) && p_box.bottom() > air.y
+        });
+        if blown && self.player.swing.is_none() {
+            let faster = self.player.vel.y - TRUMPET_PUSH * dt;
+            self.player.vel.y = faster.max(-TRUMPET_SPEED).min(self.player.vel.y);
+            self.player.on_ground = false;
+            self.player.helicopter_active = false;
+        }
+
+        let bowl = self.level.pipes.iter().position(|pipe| {
+            self.player.vel.y >= 0.0
+                && self.player.swing.is_none()
+                && p_box.bottom() <= pipe.bowl().bottom() + 6.0
+                && p_box.intersects(pipe.bowl())
+        });
+        if let Some(index) = bowl {
+            self.player.pipe = Some(PipeRide { index, way: 0.0 });
+            self.player.whip_timer = 0.0;
+            self.player.helicopter_active = false;
+            self.effects
+                .spawn_fountain(self.level.pipes[index].path[0], FLUSH_WATER);
+            self.events.push(GameEvent::Flushed);
+        }
+
         // Compactor crush checks.
         let mut compactor_hit = None;
         for comp in &self.level.compactors {
@@ -585,23 +754,27 @@ impl GameState {
         }
 
         // Hazard zones (Electric Scrap / Toxic Oil).
-        let mut hazard_damage = None;
+        let mut touched = None;
         for haz in &self.level.hazards {
             if p_box.intersects(haz.rect) {
-                hazard_damage = Some(haz.damage);
+                touched = Some((haz.damage, haz.kind, haz.rect.y));
                 break;
             }
         }
-        if let Some(dmg) = hazard_damage {
+        if let Some((dmg, kind, surface)) = touched {
             let dir = -self.player.facing.sign();
             if self.damage_player(dmg, dir) {
                 self.player.vel.y = -390.0;
+                self.splash(kind, surface);
             }
         }
 
         // Bathysphere Submarine Docks & AirStations (Down the Tubes).
+        // A ride ends at its dock at any height, otherwise Jakob could sail past it.
+        let passed = |rect: Rect| p_box.center().x > rect.center().x;
         for dock in &mut self.level.submarine_docks {
-            if !dock.used && p_box.intersects(dock.rect) {
+            let leaves = !dock.enter && self.player.in_submarine && passed(dock.rect);
+            if !dock.used && (leaves || p_box.intersects(dock.rect)) {
                 dock.used = true;
                 self.player.in_submarine = dock.enter;
                 if dock.enter {
@@ -628,6 +801,9 @@ impl GameState {
 
         if self.player.in_submarine {
             for station in &self.level.air_stations {
+                if p_box.intersects(station.rect) {
+                    self.last_air_station = Some(station.rect.center());
+                }
                 if p_box.intersects(station.rect)
                     && (self.player.sub_oxygen < 99.0 || self.player.sub_hull < 99.0)
                 {
@@ -646,15 +822,17 @@ impl GameState {
 
         // Pocket-Hamster Mount Docks (Level 5).
         for dock in &mut self.level.hamster_mounts {
-            if !dock.used && p_box.intersects(dock.rect) {
+            let leaves = !dock.mount && self.player.on_hamster && passed(dock.rect);
+            if !dock.used && (leaves || p_box.intersects(dock.rect)) {
                 dock.used = true;
                 self.player.on_hamster = dock.mount;
+                self.player.slurped = 0;
                 self.effects.spawn_floating_text(
                     self.player.center(),
                     if dock.mount {
-                        "TASCHEN-HAMSTER!"
+                        "STAUBSAUGER-RITT!"
                     } else {
-                        "HAMSTER VERLASSEN"
+                        "ABGESTIEGEN"
                     },
                     [255, 215, 110],
                     1.1,

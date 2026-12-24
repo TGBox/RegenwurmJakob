@@ -309,7 +309,7 @@ fn test_checkpoint_activation_and_respawn() {
 
     // Kill player -> respawns at checkpoint with 2 lives left.
     state.player.health = 0;
-    state.step_fixed(FIXED_DT, &InputState::default());
+    sit_out_death(&mut state);
     assert_eq!(state.player.lives, 2);
     assert_eq!(state.screen, GameScreen::Playing);
     assert!((state.player.pos.x - cp.x).abs() < 1.0);
@@ -384,6 +384,7 @@ fn test_chuck_boss_phases_defeat_and_cow_finale_level_clear() {
     );
     state.step_fixed(FIXED_DT, &InputState::default());
 
+    state.boss_entrance = Some(0.0);
     assert!(state.boss_arena_locked);
     assert!(state.boss.active);
     assert_eq!(state.boss.phase, BossPhase::Phase1);
@@ -422,7 +423,7 @@ fn test_game_over_when_zero_lives_remain() {
     state.start_new_game();
     state.player.lives = 1;
     state.player.health = 0;
-    state.step_fixed(FIXED_DT, &InputState::default());
+    sit_out_death(&mut state);
     assert_eq!(state.screen, GameScreen::GameOver);
 }
 
@@ -447,7 +448,7 @@ fn test_display_toggles_and_camera_clamping() {
 #[test]
 fn test_level_layout_sanity_and_enemy_presence() {
     let lvl = super::level::LevelData::build_new_junk_city();
-    assert_eq!(lvl.checkpoints.len(), 2);
+    assert_eq!(lvl.checkpoints.len(), 4);
     assert!(lvl.tire_stacks.len() >= 3);
     assert!(lvl.whip_hooks.len() >= 6);
     assert!(lvl.compactors.len() >= 3);
@@ -671,7 +672,7 @@ fn test_chuck_boss_attacks_spawn_projectiles() {
         state.boss.floor_y - PLAYER_HEIGHT,
     );
     state.player.invuln_timer = 10.0;
-    step_seconds(&mut state, 3.2, &InputState::default());
+    step_seconds(&mut state, 5.6, &InputState::default());
     assert!(state.boss.active);
     assert!(
         !state.projectiles.is_empty(),
@@ -790,8 +791,18 @@ fn test_andy_asteroids_tunnel_boost_plasma_and_finish() {
     race.jim_distance = race.finish_distance - 1.0;
     race.psycrow_distance = 1000.0;
     race.step(FIXED_DT, &InputState::default(), &mut events);
-    assert!(race.finished);
+    assert!(race.player_won && !race.finished);
+    // Nothing is decided any more, not even by a rival that arrives a little later.
+    race.psycrow_distance = race.finish_distance + 50.0;
+    let mut secs = 0.0;
+    while !race.finished {
+        race.step(FIXED_DT, &InputState::default(), &mut events);
+        secs += FIXED_DT;
+        assert!(secs < 4.0);
+    }
+    assert!(secs > super::andy_asteroids::SNEEZE_AT);
     assert!(race.player_won);
+    assert!(events.contains(&GameEvent::Sneeze));
     assert!(events.contains(&GameEvent::RaceFinished));
 }
 
@@ -884,6 +895,12 @@ fn test_campaign_progression_through_all_three_stages_and_save_record() {
     state.andy_race.jim_distance = state.andy_race.finish_distance - 1.0;
     state.andy_race.psycrow_distance = 500.0;
     state.step(0.02, &InputState::default());
+    assert_eq!(state.screen, GameScreen::AndyAsteroids);
+    let clock = state.elapsed_time;
+    for _ in 0..180 {
+        state.step(0.016, &InputState::default());
+    }
+    assert_eq!(state.elapsed_time, clock);
     assert_eq!(state.screen, GameScreen::LevelClear);
     assert_eq!(state.player.lives, 4);
 
@@ -985,7 +1002,7 @@ fn test_evil_the_cat_flame_dash_advances_to_down_the_tubes() {
     state.player.invuln_timer = 12.0;
     state.step_fixed(FIXED_DT, &InputState::default());
     assert!(!state.boss.take_damage(55));
-    step_seconds(&mut state, 2.8, &InputState::default());
+    step_seconds(&mut state, 5.2, &InputState::default());
     assert!(!state.projectiles.is_empty());
 
     // Defeat Evil the Cat in campaign mode -> transitions to LevelClear and advances to Down the Tubes.
@@ -1098,7 +1115,7 @@ fn test_bathysphere_submarine_entry_thrust_oxygen_air_station_and_exit() {
     assert!(state.events.contains(&GameEvent::PickupCollected));
 
     // Bump into the solid ceiling platform at speed -> hull drops & SubBump fires.
-    state.player.pos = Vec2::new(4500.0, 448.0);
+    state.player.pos = Vec2::new(4640.0, 451.0);
     state.player.vel = Vec2::new(0.0, -200.0);
     state.player.sub_wall_cooldown = 0.0;
     state.events.clear();
@@ -1144,7 +1161,7 @@ fn test_mecha_feline_boss_phases_torpedoes_and_defeat() {
     assert!(state.boss.active);
 
     // Wait briefly so Mecha-Feline fires torpedoes.
-    step_seconds(&mut state, 2.5, &InputState::default());
+    step_seconds(&mut state, 4.9, &InputState::default());
     assert!(state
         .projectiles
         .iter()
@@ -1223,6 +1240,7 @@ fn test_snot_a_problem_jim_cord_snap_reduces_life_and_game_over() {
     let mut state = GameState::new();
     state.start_stage(StageId::SnotAProblem, false);
     assert_eq!(state.screen, GameScreen::SnotAProblem);
+    state.elapsed_time = 5.0;
     state.player.lives = 2;
 
     // Force Jim into left wall spikes with low cord HP -> snaps cord & loses 1 life.
@@ -1230,6 +1248,10 @@ fn test_snot_a_problem_jim_cord_snap_reduces_life_and_game_over() {
     state.snot_duel.jim_invuln_timer = 0.0;
     state.snot_duel.jim_x = state.snot_duel.left_wall_x + 14.0;
     state.step(0.016, &InputState::default());
+    assert!(state.snot_duel.meal.is_some_and(|meal| meal.is_jakob));
+    for _ in 0..150 {
+        state.step(0.016, &InputState::default());
+    }
     assert_eq!(state.player.lives, 1);
     assert_eq!(state.screen, GameScreen::SnotAProblem);
     assert_eq!(state.snot_duel.jim_cord_hp, 100);
@@ -1239,6 +1261,10 @@ fn test_snot_a_problem_jim_cord_snap_reduces_life_and_game_over() {
     state.snot_duel.jim_invuln_timer = 0.0;
     state.snot_duel.jim_x = state.snot_duel.left_wall_x + 14.0;
     state.step(0.016, &InputState::default());
+    assert!(state.snot_duel.meal.is_some_and(|meal| meal.is_jakob));
+    for _ in 0..150 {
+        state.step(0.016, &InputState::default());
+    }
     assert_eq!(state.player.lives, 0);
     assert_eq!(state.screen, GameScreen::GameOver);
 }
@@ -1280,6 +1306,7 @@ fn test_full_eight_stage_campaign_progression_to_campaign_clear() {
     );
     state.player.invuln_timer = 15.0;
     state.step_fixed(FIXED_DT, &InputState::default());
+    state.boss_entrance = Some(0.0);
     state.score = 3500;
     assert!(state.boss.take_damage(200));
     step_seconds(&mut state, 4.8, &InputState::default());
@@ -1419,7 +1446,7 @@ fn test_level_five_layout_hamster_mount_and_professor_chicken_boss() {
     state.player.invuln_timer = 15.0;
     state.step_fixed(FIXED_DT, &InputState::default());
     assert!(state.boss.active);
-    step_seconds(&mut state, 2.5, &InputState::default());
+    step_seconds(&mut state, 4.9, &InputState::default());
     assert!(state
         .projectiles
         .iter()
@@ -1479,6 +1506,18 @@ fn test_for_petes_sake_peter_whip_launch_monster_rage_and_house_clear() {
         p.pos.y = 860.0 - p.size.y;
     }
     state.step_fixed(FIXED_DT, &InputState::default());
+    assert_eq!(state.homecoming, Some(0.0));
+    // It jumps into the pot first, without costing time.
+    let clock = state.elapsed_time;
+    state.drain_events();
+    let mut steps = 0;
+    while state.screen == GameScreen::Playing && steps < 1000 {
+        state.step_fixed(FIXED_DT, &InputState::default());
+        steps += 1;
+    }
+    assert!(steps > 200);
+    assert_eq!(state.elapsed_time, clock);
+    assert!(state.drain_events().contains(&GameEvent::Splash));
     assert_eq!(state.screen, GameScreen::LevelClear);
     assert!(state.save_data.completed_stages[6]);
 }
@@ -1586,14 +1625,16 @@ fn test_settings_menu_difficulty_volume_control_scheme_and_f5_reload_toast() {
         ControlScheme::ClassicArrows
     );
 
-    // Row 4 triggers asset hot-reload request!
-    state.step(
-        0.016,
-        &InputState {
-            down_pressed: true,
-            ..Default::default()
-        },
-    );
+    // Row 5 (below the vibration) triggers asset hot-reload request!
+    for _ in 0..2 {
+        state.step(
+            0.016,
+            &InputState {
+                down_pressed: true,
+                ..Default::default()
+            },
+        );
+    }
     state.step(
         0.016,
         &InputState {
@@ -1617,4 +1658,1064 @@ fn test_settings_menu_difficulty_volume_control_scheme_and_f5_reload_toast() {
     let hurt_hp_before = state.player.health;
     state.damage_player(15, -1.0);
     assert_eq!(hurt_hp_before - state.player.health, 21);
+}
+
+#[test]
+fn test_head_attack_hits_in_all_reachable_directions() {
+    // (up, down, left, right, airborne, enemy offset from Jakob's center)
+    let cases = [
+        (true, false, false, false, false, Vec2::new(0.0, -70.0)),
+        (true, false, false, true, false, Vec2::new(50.0, -50.0)),
+        (true, false, true, false, false, Vec2::new(-50.0, -50.0)),
+        (false, false, true, false, false, Vec2::new(-70.0, 0.0)),
+        (false, true, false, false, true, Vec2::new(0.0, 70.0)),
+        (false, true, false, true, true, Vec2::new(50.0, 50.0)),
+        (false, true, true, false, true, Vec2::new(-50.0, 50.0)),
+    ];
+    for (up, down, left, right, airborne, offset) in cases {
+        let mut state = GameState::new();
+        state.start_new_game();
+        state.level.whip_hooks.clear();
+        step_seconds(&mut state, 0.25, &InputState::default());
+        if airborne {
+            state.player.pos.y -= 200.0;
+            state.player.on_ground = false;
+        }
+        let aim = InputState {
+            up,
+            down,
+            left,
+            right,
+            ..Default::default()
+        };
+        let strike = InputState {
+            whip_pressed: true,
+            ..aim
+        };
+        state.step_fixed(FIXED_DT, &strike);
+        let mut hit = false;
+        for _ in 0..24 {
+            let center = state.player.center() + offset;
+            if let Some(area) = state.player.whip_hitbox() {
+                hit |= area.intersects(Rect::from_center(center, 24.0, 24.0));
+                let behind = state.player.center() - offset;
+                assert!(!area.intersects(Rect::from_center(behind, 24.0, 24.0)));
+            }
+            state.step_fixed(FIXED_DT, &aim);
+        }
+        assert!(hit, "up {up} down {down} left {left} right {right}");
+    }
+}
+
+#[test]
+fn test_button_prompts_follow_the_device_used_last() {
+    let mut state = GameState::new();
+    let idle = InputState::default();
+    let press = InputState {
+        jump_pressed: true,
+        ..Default::default()
+    };
+    assert!(!state.uses_gamepad);
+    state.note_input_device(&idle, &press);
+    assert!(state.uses_gamepad);
+    state.note_input_device(&idle, &idle);
+    assert!(state.uses_gamepad, "no input keeps the last device");
+    state.note_input_device(&press, &idle);
+    assert!(!state.uses_gamepad);
+}
+
+#[test]
+fn test_first_boss_uses_all_its_attacks_without_being_hit() {
+    use super::boss::{BossAction, BossKind};
+    let mut state = GameState::new();
+    state.start_new_game();
+    assert_eq!(state.boss.kind, BossKind::Chuck);
+    state.player.pos.x = state.boss.pos.x - 200.0;
+    state.player.on_ground = false;
+    state.boss.hp = state.boss.max_hp / 2;
+    state.boss.phase = BossPhase::Phase2;
+    let mut seen = [false; 3];
+    let mut squat_steps = 0;
+    for _ in 0..(20.0 / FIXED_DT) as usize {
+        state.player.health = 100;
+        state.player.invuln_timer = 1.0;
+        state.step_fixed(FIXED_DT, &InputState::default());
+        match state.boss.action {
+            BossAction::SpitFish => seen[0] = true,
+            BossAction::ThrowTire => seen[1] = true,
+            BossAction::JumpSlam => {
+                seen[2] = true;
+                if state.boss.on_ground {
+                    squat_steps += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(seen, [true; 3], "spit, throw and slam");
+    assert!(squat_steps > 40, "the slam is announced by a visible squat");
+}
+
+#[test]
+fn test_shooting_the_boss_dead_among_its_projectiles_does_not_crash() {
+    use super::entities::{Projectile, ProjectileKind};
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.boss.active = true;
+    state.boss.hp = 1;
+    let target = state.boss.center();
+    let shot = |from_player: bool, pos: Vec2| Projectile {
+        pos,
+        vel: Vec2::zero(),
+        radius: 5.0,
+        kind: ProjectileKind::Plasma,
+        damage: 5,
+        from_player,
+        lifetime: 5.0,
+        gravity_scale: 0.0,
+        alive: true,
+    };
+    for k in 0..4 {
+        let away = Vec2::new(target.x - 300.0, target.y - 300.0 - 20.0 * k as f32);
+        state.projectiles.push(shot(false, away));
+    }
+    state.projectiles.push(shot(true, target));
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert_eq!(state.boss.phase, BossPhase::Defeated);
+    assert!(state.projectiles.iter().all(|p| p.from_player));
+}
+
+#[test]
+fn test_gamepad_head_button_goes_back_in_menus() {
+    let back = InputState {
+        whip_pressed: true,
+        ..Default::default()
+    };
+    for (pad, expected) in [(true, GameScreen::Title), (false, GameScreen::Controls)] {
+        let mut state = GameState::new();
+        state.screen = GameScreen::Controls;
+        state.uses_gamepad = pad;
+        state.step(1.0 / 60.0, &back);
+        assert_eq!(state.screen, expected);
+    }
+}
+
+#[test]
+fn test_decor_complains_when_hit_and_never_blocks_shots() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    step_seconds(&mut state, 0.25, &InputState::default());
+    state.level.enemies.clear();
+    let base = state.player.center() + Vec2::new(90.0, 10.0);
+    state.decor.truncate(1);
+    state.decor[0].base = base;
+    state.effects.floating_texts.clear();
+    let shoot = InputState {
+        shoot_held: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 0.3, &shoot);
+    assert!(state.decor[0].bounce_timer > 0.0);
+    assert_eq!(
+        state.effects.floating_texts.len(),
+        1,
+        "one shout per bounce"
+    );
+    let passed = |p: &super::entities::Projectile| p.pos.x > base.x + 40.0;
+    assert!(state.projectiles.iter().any(passed));
+}
+
+#[test]
+fn test_every_level_has_decor_on_the_ground() {
+    use super::level::StageId;
+    for stage in StageId::ALL {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        if state.screen != GameScreen::Playing {
+            continue;
+        }
+        assert!(state.decor.len() >= 8, "{stage:?}: {}", state.decor.len());
+        for piece in &state.decor {
+            let supported = state.level.platforms.iter().any(|p| {
+                let lift = super::terrain::lift_at(&state.hills, piece.base.x, p.rect.y);
+                p.rect.y - lift == piece.base.y && p.rect.x < piece.base.x
+            });
+            assert!(supported, "{stage:?} {piece:?}");
+        }
+    }
+}
+
+#[test]
+fn test_quiet_stretches_are_filled_by_difficulty() {
+    use super::level::StageId;
+    use super::save::Difficulty;
+    for stage in StageId::ALL {
+        let mut counts = Vec::new();
+        for difficulty in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+            let mut state = GameState::new();
+            state.save_data.settings.difficulty = difficulty;
+            state.start_stage(stage, false);
+            if state.screen != GameScreen::Playing {
+                continue;
+            }
+            counts.push(state.level.enemies.len());
+            for enemy in &state.level.enemies {
+                assert!(enemy.patrol_min_x <= enemy.pos.x && enemy.pos.x <= enemy.patrol_max_x);
+                let distance = (enemy.pos.x - state.level.player_spawn.x).abs();
+                assert!(distance > 180.0, "{stage:?} enemy on top of the spawn");
+            }
+            let mut ids: Vec<usize> = state.level.enemies.iter().map(|e| e.id).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), state.level.enemies.len(), "{stage:?} ids");
+        }
+        // The compost cellar is crowded enough on normal already.
+        assert!(counts.is_sorted(), "{stage:?} {counts:?}");
+        assert!(
+            counts.first() < counts.last() || counts.is_empty(),
+            "{stage:?}"
+        );
+    }
+}
+
+#[test]
+fn test_hills_carry_the_player_up_and_down() {
+    use super::level::StageId;
+    use super::terrain::lift_at;
+    for stage in StageId::ALL {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        if state.screen != GameScreen::Playing {
+            continue;
+        }
+        assert!(state.hills.len() >= 3, "{stage:?} {}", state.hills.len());
+        state.level.enemies.clear();
+        state.level.tire_stacks.clear();
+        for hill in state.hills.clone() {
+            state.player.pos = Vec2::new(hill.x, hill.ground_y - PLAYER_HEIGHT);
+            state.player.vel = Vec2::zero();
+            state.player.on_ground = true;
+            state.player.health = 100;
+            state.effects.hit_stop_timer = 0.0;
+            let run = InputState {
+                right: true,
+                ..Default::default()
+            };
+            let mut highest = 0.0_f32;
+            for _ in 0..(4.0 / FIXED_DT) as usize {
+                state.step_fixed(FIXED_DT, &run);
+                let feet = state.player.hitbox().bottom();
+                let x = state.player.center().x;
+                if x > hill.x + hill.w {
+                    break;
+                }
+                let surface = hill.ground_y - lift_at(&state.hills, x, hill.ground_y);
+                assert!((feet - surface).abs() < 1.5, "{stage:?} {feet} {surface}");
+                assert!(state.player.on_ground, "{stage:?} must not hop downhill");
+                highest = highest.max(hill.ground_y - feet);
+            }
+            assert!(highest > hill.h * 0.95, "{stage:?} {highest} of {}", hill.h);
+        }
+    }
+}
+
+#[test]
+fn test_slopes_tilt_only_figures_that_stand_on_them() {
+    use super::terrain::{tilt_at, Hill};
+    let hills = [Hill {
+        x: 100.0,
+        w: 200.0,
+        h: 30.0,
+        ground_y: 500.0,
+        plateau: 0.0,
+    }];
+    let on = |x: f32| {
+        let lift = super::terrain::lift_at(&hills, x, 500.0);
+        tilt_at(&hills, Vec2::new(x, 500.0 - lift))
+    };
+    assert!(
+        on(150.0) < -0.2,
+        "uphill to the right turns counterclockwise"
+    );
+    assert!(on(250.0) > 0.2);
+    assert!(on(200.0).abs() < 0.01, "level on the top");
+    assert_eq!(on(50.0), 0.0);
+    assert_eq!(tilt_at(&hills, Vec2::new(150.0, 380.0)), 0.0, "in the air");
+}
+
+#[test]
+fn test_jakob_straightens_up_smoothly_after_leaving_a_slope() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::NewJunkCity, false);
+    state.level.enemies.clear();
+    let hill = state.hills[0];
+    // The steepest point is halfway up the slope.
+    let steepest = hill.x + hill.w * (1.0 - hill.plateau) * 0.25;
+    let half = state.player.center().x - state.player.pos.x;
+    state.player.pos = Vec2::new(steepest - half, hill.ground_y - 100.0);
+    for _ in 0..90 {
+        state.step_fixed(FIXED_DT, &InputState::default());
+    }
+    let standing = state.player.lean;
+    assert!(standing < -0.05, "leans uphill: {standing}");
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            jump_pressed: true,
+            jump_held: true,
+            ..InputState::default()
+        },
+    );
+    assert!(
+        (state.player.lean - standing).abs() < 0.03,
+        "no sudden jerk"
+    );
+    for _ in 0..40 {
+        state.step_fixed(
+            FIXED_DT,
+            &InputState {
+                jump_held: true,
+                ..InputState::default()
+            },
+        );
+    }
+    assert!(state.player.lean.abs() < 0.01, "upright in the air");
+}
+
+#[test]
+fn test_shots_hit_the_head_of_tall_enemies_but_touching_needs_the_body() {
+    let dog = super::entities::Enemy::new(
+        1,
+        EnemyKind::GuardDog,
+        Vec2::new(300.0, 200.0),
+        200.0,
+        400.0,
+    );
+    let shot = Rect::from_center(Vec2::new(320.0, dog.bounds().y - 24.0), 8.0, 8.0);
+    assert!(shot.intersects(dog.hurtbox()));
+    assert!(!shot.intersects(dog.bounds()));
+}
+
+#[test]
+fn test_no_boss_arena_has_a_corner_that_is_safe() {
+    use super::level::StageId;
+    for stage in [
+        StageId::NewJunkCity,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::LevelFive,
+        StageId::Buttville,
+        StageId::CompostCellar,
+    ] {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        state.level.enemies.clear();
+        state.player.pos = Vec2::new(state.boss.pos.x - 330.0, state.boss.floor_y - 60.0);
+        let hide_left = InputState {
+            left: true,
+            ..Default::default()
+        };
+        let mut hits = 0;
+        for _ in 0..120 * 60 {
+            state.step_fixed(FIXED_DT, &hide_left);
+            hits += (state.player.health < 100) as i32;
+            state.player.health = 100;
+        }
+        assert!(hits >= 25, "{stage:?}: {hits}");
+    }
+}
+
+#[test]
+fn test_shooters_wind_up_before_their_first_shot() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::NewJunkCity, false);
+    let at = state.player.pos + Vec2::new(200.0, 0.0);
+    let mut coffee = super::entities::Enemy::new(1, EnemyKind::Snowman, at, at.x, at.x + 1.0);
+    coffee.attack_cooldown = 0.0;
+    // Far away the machine stays loaded, but it may not fire the moment Jakob appears.
+    coffee.pos.x += 2000.0;
+    coffee.patrol_min_x += 2000.0;
+    coffee.patrol_max_x += 2000.0;
+    state.level.enemies = vec![coffee];
+    step_seconds(&mut state, 0.5, &InputState::default());
+    let enemy = &mut state.level.enemies[0];
+    enemy.pos.x -= 2000.0;
+    enemy.patrol_min_x -= 2000.0;
+    enemy.patrol_max_x -= 2000.0;
+    step_seconds(&mut state, 0.2, &InputState::default());
+    assert!(state.projectiles.is_empty());
+    step_seconds(&mut state, 0.2, &InputState::default());
+    assert_eq!(state.projectiles.len(), 1);
+}
+
+#[test]
+fn test_falling_into_a_liquid_splashes_once() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::WhatTheHeck, false);
+    state.level.enemies.clear();
+    let lava = state
+        .level
+        .hazards
+        .iter()
+        .find(|h| h.kind == super::level::HazardKind::Lava)
+        .map(|h| h.rect);
+    let Some(lava) = lava else {
+        panic!("no lava");
+    };
+    state.player.pos = Vec2::new(lava.center().x, lava.y - PLAYER_HEIGHT + 4.0);
+    state.step_fixed(FIXED_DT, &InputState::default());
+    let splashes = |s: &GameState| s.events.iter().filter(|e| **e == GameEvent::Splash).count();
+    assert_eq!(splashes(&state), 1);
+    assert!(!state.effects.particles.is_empty());
+}
+
+#[test]
+fn test_trumpet_lifts_jakob_only_while_it_blows() {
+    use super::entities::{Trumpet, TrumpetState};
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::Buttville, false);
+    state.level.enemies.clear();
+    let foot = state.level.trumpets[0].pos;
+    state.player.pos = Vec2::new(foot.x - 13.0, foot.y - PLAYER_HEIGHT);
+    let idle = InputState::default();
+    while state.level.trumpets[0].state() != TrumpetState::Blowing {
+        state.step_fixed(FIXED_DT, &idle);
+        assert!(state.player.pos.y > foot.y - PLAYER_HEIGHT - 2.0);
+    }
+    assert!(state.events.contains(&GameEvent::TrumpetBlast));
+    let mut highest = foot.y;
+    while state.level.trumpets[0].state() == TrumpetState::Blowing {
+        state.step_fixed(FIXED_DT, &idle);
+        highest = highest.min(state.player.pos.y + PLAYER_HEIGHT);
+    }
+    let height = foot.y - highest;
+    assert!(
+        (Trumpet::REACH - 20.0..Trumpet::REACH + 60.0).contains(&height),
+        "{height}"
+    );
+    step_seconds(&mut state, 0.9, &idle);
+    assert!(state.player.on_ground);
+}
+
+#[test]
+fn test_head_attack_prefers_an_enemy_in_reach_to_a_hook() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::Buttville, false);
+    let hook = state.level.whip_hooks[0].pos;
+    let whip = InputState {
+        whip_pressed: true,
+        whip_held: true,
+        ..Default::default()
+    };
+    // (enemy in reach, feet on the ground, Jakob strikes)
+    for (with_enemy, on_ground, strikes) in [
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+    ] {
+        let mut state = state.clone();
+        state.level.enemies.clear();
+        state.player.pos = hook + Vec2::new(-60.0, 60.0);
+        state.player.on_ground = on_ground;
+        if with_enemy {
+            let at = state.player.pos + Vec2::new(60.0, 0.0);
+            let enemy = super::entities::Enemy::new(1, EnemyKind::LabMutant, at, at.x, at.x + 1.0);
+            state.level.enemies.push(enemy);
+        }
+        state.step_fixed(FIXED_DT, &whip);
+        assert_eq!(state.player.swing.is_none(), strikes);
+        if strikes {
+            let held = InputState {
+                whip_pressed: false,
+                ..whip
+            };
+            let full = state.level.enemies[0].hp;
+            for _ in 0..12 {
+                state.step_fixed(FIXED_DT, &held);
+            }
+            assert!(state.level.enemies[0].hp < full);
+        }
+    }
+}
+
+#[test]
+fn test_dumpling_waits_at_the_crater_until_jakob_is_back() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::ForPetesSake, false);
+    state.level.enemies.clear();
+    let edge = state.level.hazards[0].rect.x;
+    let place = |s: &GameState| s.peter_puppy.as_ref().map_or(0.0, |d| d.pos.x);
+    if let Some(dumpling) = &mut state.peter_puppy {
+        dumpling.pos.x = edge - 200.0;
+    }
+    step_seconds(&mut state, 12.0, &InputState::default());
+    assert!(!state.events.contains(&GameEvent::PeterMonster));
+    let waiting = place(&state);
+    assert!((edge - 80.0..edge).contains(&waiting), "{waiting}");
+    state.player.pos.x = waiting - 60.0;
+    step_seconds(&mut state, 0.3, &InputState::default());
+    assert!(place(&state) > waiting + 5.0);
+}
+
+#[test]
+fn test_falling_together_with_the_boss_counts_as_a_win() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::NewJunkCity, false);
+    state.level.enemies.clear();
+    state.player.lives = 1;
+    state.player.pos.x = state.level.boss_trigger_x + 10.0;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.boss.active);
+    let rest = state.boss.hp;
+    assert!(state.boss.take_damage(rest));
+    state.on_boss_damaged(true);
+    state.player.health = 0;
+    step_seconds(&mut state, 12.0, &InputState::default());
+    assert_eq!(state.boss.phase, super::boss::BossPhase::Defeated);
+    assert_eq!(state.screen, GameScreen::LevelClear);
+}
+
+#[test]
+fn test_every_later_boss_has_an_attack_of_its_own() {
+    use super::boss::BossAction;
+    use super::entities::ProjectileKind;
+    use super::level::StageId;
+    for (stage, special) in [
+        (StageId::WhatTheHeck, BossAction::PaperRain),
+        (StageId::DownTheTubes, BossAction::Hop),
+        (StageId::LevelFive, BossAction::SoupBombs),
+        (StageId::Buttville, BossAction::Summon),
+    ] {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        state.level.enemies.clear();
+        state.player.pos.x = state.level.boss_trigger_x + 60.0;
+        state.boss.hp = state.boss.max_hp / 2;
+        state.boss.phase = super::boss::BossPhase::Phase2;
+        let (mut seen, mut papers, mut puddles, mut highest) = (Vec::new(), 0, 0, 0.0_f32);
+        for _ in 0..25 * 120 {
+            state.step_fixed(FIXED_DT, &InputState::default());
+            state.player.health = 100;
+            if seen.last() != Some(&state.boss.action) {
+                seen.push(state.boss.action);
+            }
+            let count = |kind| state.projectiles.iter().filter(|p| p.kind == kind).count();
+            papers = papers.max(count(ProjectileKind::Paper));
+            puddles = puddles.max(count(ProjectileKind::Puddle));
+            let lift = state.boss.floor_y - state.boss.bounds().bottom();
+            highest = highest.max(lift);
+        }
+        assert!(seen.contains(&special), "{stage:?}: {seen:?}");
+        let wasps = state.level.enemies.iter().filter(|e| e.alive).count();
+        match special {
+            BossAction::PaperRain => assert!(papers >= 6, "{papers}"),
+            // Room enough for Jakob to run through below the duck.
+            BossAction::Hop => assert!(highest > PLAYER_HEIGHT + 30.0, "{highest}"),
+            BossAction::SoupBombs => assert!(puddles >= 2, "{puddles}"),
+            _ => assert!((2..=3).contains(&wasps), "{wasps}"),
+        }
+        // Every hop ends, the boss comes back to the ground and to its other attacks.
+        assert!(seen.contains(&BossAction::FlameDash) && seen.contains(&BossAction::SpitFish));
+    }
+}
+
+#[test]
+fn test_paternoster_carries_jakob_up_over_the_top_and_down_again() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::WhatTheHeck, false);
+    state.level.enemies.clear();
+    state.projectiles.clear();
+    let cabins = state.level.moving_platforms.iter().filter(|m| m.circles);
+    assert!(cabins.count() >= 16);
+    // A cabin that has just started on its way up.
+    let first = state.level.moving_platforms[0].clone();
+    state.player.pos = Vec2::new(first.pos.x + 29.0, first.pos.y - PLAYER_HEIGHT - 2.0);
+    let (mut highest, mut furthest) = (f32::MAX, 0.0_f32);
+    for _ in 0..10 * 120 {
+        state.step_fixed(FIXED_DT, &InputState::default());
+        highest = highest.min(state.player.pos.y + PLAYER_HEIGHT);
+        furthest = furthest.max(state.player.pos.x);
+    }
+    assert!((highest - first.end.y).abs() < 6.0, "{highest}");
+    assert!(furthest > first.end.x + 10.0, "{furthest}");
+    assert_eq!(state.player.health, 100);
+}
+
+#[test]
+fn test_toilet_flushes_jakob_under_the_tower_and_spits_him_out() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::DownTheTubes, false);
+    state.level.enemies.clear();
+    let pipe = state.level.pipes[0].clone();
+    let (outlet, _) = pipe.outlet();
+    // Walking past is harmless, only a jump into the bowl counts.
+    let foot = pipe.path[0].y + super::entities::FlushPipe::BOWL_HEIGHT;
+    state.player.pos = Vec2::new(pipe.path[0].x - 60.0, foot - PLAYER_HEIGHT);
+    let right = InputState {
+        right: true,
+        ..Default::default()
+    };
+    for _ in 0..70 {
+        state.step_fixed(FIXED_DT, &right);
+        assert!(state.player.pipe.is_none());
+    }
+    state.player.pos = Vec2::new(pipe.path[0].x - 13.0, foot - 130.0);
+    state.player.vel = Vec2::zero();
+    let mut inside = 0;
+    for _ in 0..4 * 120 {
+        state.step_fixed(FIXED_DT, &InputState::default());
+        inside += state.player.pipe.is_some() as i32;
+        if inside > 0 && state.player.pipe.is_none() {
+            break;
+        }
+    }
+    assert!(state.events.contains(&GameEvent::Flushed));
+    assert!((80..240).contains(&inside), "{inside}");
+    assert!((state.player.center().x - outlet.x).abs() < 3.0);
+    assert!(state.player.vel.y < -400.0);
+    assert_eq!(state.player.health, 100);
+}
+
+#[test]
+fn test_vacuum_cleaner_counts_what_it_swallows_until_the_ride_ends() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::LevelFive, false);
+    state.player.pos = Vec2::new(4470.0, 780.0);
+    let right = InputState {
+        right: true,
+        ..Default::default()
+    };
+    while state.player.pos.x < 4870.0 {
+        state.step_fixed(FIXED_DT, &right);
+    }
+    assert!(state.player.on_hamster);
+    assert_eq!(state.player.slurped, 3);
+    let counts = state.effects.floating_texts.iter();
+    assert_eq!(counts.filter(|t| t.text.contains("SCHLÜRF")).count(), 1);
+    state.player.pos.x = 6850.0;
+    state.step_fixed(FIXED_DT, &right);
+    assert!(!state.player.on_hamster);
+    assert_eq!(state.player.slurped, 0);
+}
+
+#[test]
+fn test_a_lost_life_never_costs_more_than_a_good_quarter_of_the_level() {
+    use super::level::StageId;
+    for stage in [
+        StageId::NewJunkCity,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::LevelFive,
+        StageId::ForPetesSake,
+        StageId::Buttville,
+        StageId::CompostCellar,
+    ] {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        let level = &state.level;
+        let mut last = level.player_spawn.x;
+        for checkpoint in &level.checkpoints {
+            let at = checkpoint.bounds();
+            // Between the docks there is no checkpoint, the submarine starts at the first one.
+            let ride = level
+                .submarine_docks
+                .iter()
+                .any(|d| d.enter && d.rect.x > last)
+                && at.x > level.submarine_docks[1].rect.x;
+            assert!(at.x > last, "{stage:?}: order at {}", at.x);
+            assert!(ride || at.x - last < 2850.0, "{stage:?}: {last}..{}", at.x);
+            // It stands free and on the ground.
+            let below = Rect::new(at.x, at.bottom() + 1.0, at.w, 4.0);
+            assert!(level.platforms.iter().any(|p| p.rect.intersects(below)));
+            assert!(!level.platforms.iter().any(|p| p.rect.intersects(at)));
+            assert!(!level
+                .compactors
+                .iter()
+                .any(|c| (c.base_rect.x - at.x).abs() < 120.0));
+            last = at.x;
+        }
+        let goal = level.boss_trigger_x.min(level.width);
+        assert!(goal - last < 2850.0, "{stage:?}: {last}..{goal}");
+    }
+}
+
+#[test]
+fn test_life_lost_in_the_submarine_goes_on_at_the_last_air_station() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::DownTheTubes, false);
+    state.level.enemies.clear();
+    state.player.lives = 3;
+    state.player.in_submarine = true;
+    let station = state.level.air_stations[2].rect.center();
+    state.player.pos = station;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    state.player.pos.x += 400.0;
+    state.player.health = 0;
+    sit_out_death(&mut state);
+    assert_eq!(state.player.lives, 2);
+    assert!(state.player.in_submarine);
+    assert!(state.player.center().distance(station) < 5.0);
+    assert!(state.player.sub_oxygen > 95.0);
+    // Out of the water everything is as usual.
+    state.player.in_submarine = false;
+    state.player.health = 0;
+    sit_out_death(&mut state);
+    assert!(state.player.center().x < station.x - 400.0);
+}
+
+#[test]
+fn test_shield_softens_hits_in_the_race() {
+    use super::andy_asteroids::{AndyAsteroidsState, TunnelObject, TunnelObstacleKind};
+    let slowed_for = |shield: i32| {
+        let mut race = AndyAsteroidsState::new();
+        race.shield_hp = shield;
+        race.spawn_timer = 99.0;
+        race.objects.push(TunnelObject {
+            lane_x: race.jim_x,
+            lane_y: race.jim_y,
+            z: 0.05,
+            radius: 0.19,
+            kind: TunnelObstacleKind::Asteroid,
+            alive: true,
+        });
+        race.step(FIXED_DT, &InputState::default(), &mut Vec::new());
+        assert_eq!(race.shield_hp, (shield - 1).max(0));
+        race.hit_stun_timer
+    };
+    assert!(slowed_for(1) > 0.0);
+    assert!(slowed_for(0) > slowed_for(1) * 2.0);
+}
+
+#[test]
+fn test_submarine_only_suffers_from_real_impacts() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::DownTheTubes, false);
+    state.level.enemies.clear();
+    state.player.in_submarine = true;
+    state.player.pos = Vec2::new(4640.0, 640.0);
+    let up = InputState {
+        up: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 3.0, &up);
+    let after_impact = state.player.sub_hull;
+    assert!(
+        after_impact < 100.0,
+        "hitting the ceiling at full speed has to hurt"
+    );
+    step_seconds(&mut state, 4.0, &up);
+    assert_eq!(state.player.sub_hull, after_impact);
+    assert!(state.player.health > 0);
+}
+
+#[test]
+fn test_enemy_at_the_checkpoint_cannot_hurt_jakob_right_after_a_lost_life() {
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::NewJunkCity, false);
+    state.player.lives = 3;
+    state.current_checkpoint = state.level.checkpoints[0].pos;
+    state.player.health = 0;
+    sit_out_death(&mut state);
+    // The nastiest place: right on top of him, all the time.
+    let mut dog = state.level.enemies[0].clone();
+    dog.patrol_min_x = state.player.pos.x;
+    dog.patrol_max_x = state.player.pos.x + 1.0;
+    dog.pos = state.player.pos;
+    dog.home_pos = dog.pos;
+    state.level.enemies = vec![dog];
+    let full = state.player.health;
+    step_seconds(&mut state, 2.5, &InputState::default());
+    assert_eq!(state.player.health, full);
+}
+
+#[test]
+fn test_every_stage_has_a_sign_that_fits_the_narrow_screen() {
+    for stage in super::level::StageId::ALL {
+        if stage == super::level::StageId::Garden {
+            continue;
+        }
+        let (kind, name) = stage.title_de().split_once(": ").expect("kind and name");
+        assert!(!kind.is_empty() && !stage.motto().is_empty());
+        // 8 pixels per letter on a screen of 480 pixels, with the frame around it.
+        assert!(name.chars().count() as f32 * 8.0 * 1.8 < 430.0, "{name}");
+        assert!(stage.motto().chars().count() as f32 * 8.0 * 0.9 < 430.0);
+    }
+}
+
+#[test]
+fn test_boss_entrance_shows_the_boss_once_and_nothing_can_happen_meanwhile() {
+    use super::constants::{ENTRANCE_SECS, RETRO_4_3_WIDTH};
+    use super::level::StageId;
+    let boss_stages = StageId::ALL.into_iter().filter(|stage| {
+        let mut state = GameState::new();
+        state.start_stage(*stage, false);
+        state.screen == GameScreen::Playing && state.level.boss_trigger_x < state.level.width
+    });
+    let mut seen = 0;
+    for stage in boss_stages {
+        seen += 1;
+        let mut state = GameState::new();
+        state.display.retro_4_3 = true;
+        state.start_stage(stage, false);
+        let entry = Vec2::new(
+            state.level.boss_trigger_x + 4.0,
+            state.boss.floor_y - PLAYER_HEIGHT,
+        );
+        state.player.pos = entry;
+        let idle = InputState::default();
+        while state.boss_entrance.is_none() {
+            state.step_fixed(FIXED_DT, &idle);
+        }
+        let (at, clock, boss) = (state.player.pos, state.elapsed_time, state.boss.clone());
+        state.drain_events();
+        let run = InputState {
+            right: true,
+            ..InputState::default()
+        };
+        step_seconds(&mut state, ENTRANCE_SECS * 0.5, &run);
+        assert_eq!(
+            (state.player.pos, state.elapsed_time, &state.boss),
+            (at, clock, &boss)
+        );
+        let view = state.camera.pos.x..state.camera.pos.x + RETRO_4_3_WIDTH;
+        assert!(view.contains(&state.boss.bounds().x), "{stage:?}");
+        assert!(view.contains(&state.boss.bounds().right()), "{stage:?}");
+        assert!(state.drain_events().contains(&GameEvent::BossRoar));
+
+        step_seconds(&mut state, ENTRANCE_SECS * 0.5 + 0.05, &idle);
+        let view = state.camera.pos.x..state.camera.pos.x + RETRO_4_3_WIDTH;
+        assert!(view.contains(&state.player.center().x), "{stage:?}");
+        assert!(state.elapsed_time > clock);
+
+        // After a lost life the fight goes on without it.
+        state.player.health = 0;
+        sit_out_death(&mut state);
+        assert!(state.boss.active);
+        state.player.pos = entry;
+        let clock = state.elapsed_time;
+        step_seconds(&mut state, 0.5, &idle);
+        assert!(state.elapsed_time > clock + 0.45, "{stage:?}");
+    }
+    assert_eq!(seen, 6);
+}
+
+/// Waits until Jakob has fallen apart and goes on (or the game is over).
+pub(super) fn sit_out_death(state: &mut GameState) {
+    state.step_fixed(FIXED_DT, &InputState::default());
+    while state.death_scene.is_some_and(|left| left > 0.0) {
+        state.step_fixed(FIXED_DT, &InputState::default());
+    }
+}
+
+#[test]
+fn test_losing_a_life_is_shown_and_can_be_skipped() {
+    use super::constants::{DEATH_SECS, IRIS_SECS};
+    let jump = InputState {
+        jump_pressed: true,
+        ..InputState::default()
+    };
+    let steps = |input: &InputState| {
+        let mut state = GameState::new();
+        state.start_new_game();
+        step_seconds(&mut state, 1.0, &InputState::default());
+        state.player.pos.x += 300.0;
+        let at = state.player.pos.x;
+        let (lives, clock) = (state.player.lives, state.elapsed_time);
+        state.player.health = 0;
+        state.step_fixed(FIXED_DT, input);
+        assert_eq!(state.player.lives, lives - 1);
+        let mut count = 0;
+        while state.death_scene.is_some() {
+            assert_eq!(state.player.pos.x, at);
+            state.step_fixed(FIXED_DT, input);
+            count += 1;
+        }
+        assert!(state.elapsed_time < clock + 0.02);
+        assert_eq!(state.player.lives, lives - 1);
+        assert!(state.player.health > 0 && state.player.pos.x < at);
+        count as f32 * FIXED_DT
+    };
+    let (watched, skipped) = (steps(&InputState::default()), steps(&jump));
+    assert!((watched - DEATH_SECS).abs() < 0.05, "{watched}");
+    assert!(skipped < 1.0 && skipped > IRIS_SECS, "{skipped}");
+}
+
+#[test]
+fn test_loser_of_a_duel_round_is_eaten_before_it_goes_on() {
+    use super::snot_a_problem::Meal;
+    let meal_secs = |input: &InputState| {
+        let mut state = GameState::new();
+        state.start_stage(super::level::StageId::SnotAProblem, false);
+        state.elapsed_time = 5.0;
+        state.snot_duel.mucus_cord_hp = 0;
+        let mut secs = 0.0;
+        let mut clock = None;
+        while state.snot_duel.round == 1 {
+            state.step(FIXED_DT, input);
+            secs += FIXED_DT;
+            // Nobody loses time while the monster chews.
+            let at = *clock.get_or_insert(state.elapsed_time);
+            assert!(state.elapsed_time < at + 0.05);
+            assert!(secs < 5.0);
+        }
+        let events = state.drain_events();
+        assert!(events.contains(&GameEvent::EnemyDefeated));
+        assert!(events.contains(&GameEvent::CompactorSlam));
+        assert_eq!(state.snot_duel.meal, None);
+        assert_eq!(state.snot_duel.mucus_cord_hp, 100);
+        (secs, events.contains(&GameEvent::BossRoar))
+    };
+    let (watched, burped) = meal_secs(&InputState::default());
+    assert!(watched > Meal::BURP_AT && burped);
+    let shoot = InputState {
+        shoot_pressed: true,
+        ..InputState::default()
+    };
+    let (skipped, burped) = meal_secs(&shoot);
+    assert!((Meal::FALL_SECS..1.0).contains(&skipped) && !burped);
+}
+
+#[test]
+fn test_vibration_can_be_switched_off_and_stays_off() {
+    use super::save::SaveData;
+    assert!(GameState::new().save_data.settings.rumble);
+    let mut state = GameState::new();
+    state.screen = GameScreen::Settings;
+    state.menu_cursor = 4;
+    let right = InputState {
+        right_pressed: true,
+        ..InputState::default()
+    };
+    state.step(0.016, &right);
+    let stored = SaveData::deserialize(&state.save_data.serialize());
+    assert!(!stored.settings.rumble && state.save_dirty);
+    // Files from before the setting existed.
+    assert!(SaveData::deserialize("settings,1,80,50,0").settings.rumble);
+    // Switching it on can be felt at once.
+    state.drain_events();
+    state.step(0.016, &right);
+    assert!(state.save_data.settings.rumble);
+    assert!(state
+        .drain_events()
+        .iter()
+        .any(|event| event.rumble() > 0.0));
+    assert!(GameEvent::PlayerDied.rumble() > GameEvent::PlayerHurt.rumble());
+    assert_eq!(GameEvent::Jump.rumble(), 0.0);
+}
+
+#[test]
+fn test_no_iris_stays_over_the_title_after_the_game() {
+    let confirm = InputState {
+        confirm_pressed: true,
+        ..InputState::default()
+    };
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.lives = 1;
+    state.player.health = 0;
+    sit_out_death(&mut state);
+    assert_eq!(state.screen, GameScreen::GameOver);
+    // Black behind the result.
+    assert_eq!(state.death_scene, Some(0.0));
+    state.boss_talk.left = 2.0;
+    state.menu_cursor = 1;
+    state.step(0.016, &confirm);
+    assert_eq!(state.screen, GameScreen::Title);
+    state.step(0.016, &InputState::default());
+    assert_eq!(state.death_scene, None);
+    assert_eq!(state.boss_talk.left, 0.0);
+    assert_eq!(state.player.invuln_timer, 0.0);
+}
+
+#[test]
+fn test_hydrants_toss_the_dumpling_harmlessly_and_jakob_high_up() {
+    use super::entities::TrumpetState;
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::ForPetesSake, false);
+    state.level.enemies.clear();
+    let hydrant = state.level.trumpets[0].pos;
+    state.player.pos = Vec2::new(hydrant.x - 13.0, hydrant.y - PLAYER_HEIGHT);
+    let dumpling = state.peter_puppy.as_mut().expect("dumpling");
+    dumpling.pos.x = hydrant.x - 20.0;
+    while state.level.trumpets[0].state() != TrumpetState::Blowing {
+        state.peter_puppy.as_mut().expect("dumpling").pos.x = hydrant.x - 20.0;
+        state.step_fixed(FIXED_DT, &InputState::default());
+    }
+    assert!(state.drain_events().contains(&GameEvent::Flushed));
+    let (mut dumpling_top, mut jakob_top) = (f32::MAX, f32::MAX);
+    while state.level.trumpets[0].state() == TrumpetState::Blowing {
+        state.step_fixed(FIXED_DT, &InputState::default());
+        let dumpling = state.peter_puppy.as_ref().expect("dumpling");
+        assert_eq!(dumpling.monster_timer, 0.0);
+        dumpling_top = dumpling_top.min(dumpling.pos.y);
+        jakob_top = jakob_top.min(state.player.pos.y);
+    }
+    let floor = hydrant.y - 28.0;
+    assert!((30.0..90.0).contains(&(floor - dumpling_top)));
+    assert!(hydrant.y - jakob_top > 230.0);
+}
+
+#[test]
+fn test_bosses_comment_on_the_fight() {
+    use super::boss::BossKind;
+    use super::boss_talk::lines;
+    use super::constants::RETRO_4_3_WIDTH;
+    for kind in [
+        BossKind::Chuck,
+        BossKind::EvilTheCat,
+        BossKind::MechaFeline,
+        BossKind::ProfessorChicken,
+        BossKind::QueenSlugForAButt,
+        BossKind::TuberKing,
+    ] {
+        for line in lines(kind) {
+            assert!(line.chars().count() as f32 * 7.6 < RETRO_4_3_WIDTH * 0.6);
+        }
+    }
+    let mut state = GameState::new();
+    state.start_new_game();
+    let [first, second, _, last, mocking] = lines(BossKind::Chuck);
+    state.player.pos.x = state.level.boss_trigger_x + 4.0;
+    state.player.pos.y = state.boss.floor_y - PLAYER_HEIGHT;
+    state.player.invuln_timer = 99.0;
+    let idle = InputState::default();
+    step_seconds(&mut state, 0.3, &idle);
+    state.boss_entrance = Some(0.0);
+    // It speaks when the entrance is over.
+    assert_eq!(state.boss_talk.left, 0.0);
+    step_seconds(&mut state, 1.0, &idle);
+    assert_eq!(state.boss_talk.line, first);
+    step_seconds(&mut state, 3.0, &idle);
+    assert_eq!(state.boss_talk.left, 0.0);
+    state.player.invuln_timer = 0.0;
+    state.damage_player(1, 1.0);
+    assert_eq!(state.boss_talk.line, mocking);
+    state.player.invuln_timer = 99.0;
+    state.boss.take_damage(45);
+    step_seconds(&mut state, 0.1, &idle);
+    assert_eq!(state.boss_talk.line, second);
+    state.boss.take_damage(9999);
+    step_seconds(&mut state, 0.1, &idle);
+    assert_eq!(state.boss_talk.line, last);
+}
+
+#[test]
+fn test_duel_waits_for_the_sign_to_leave() {
+    use super::constants::DUEL_SIGN_SECS;
+    let mut state = GameState::new();
+    state.start_stage(super::level::StageId::SnotAProblem, false);
+    let before = state.snot_duel.clone();
+    let kick = InputState {
+        whip_pressed: true,
+        right: true,
+        ..InputState::default()
+    };
+    while state.elapsed_time < DUEL_SIGN_SECS - 0.05 {
+        state.step(FIXED_DT, &kick);
+    }
+    assert_eq!(state.snot_duel, before);
+    for _ in 0..60 {
+        state.step(FIXED_DT, &kick);
+    }
+    assert!(state.snot_duel.jim_x > before.jim_x);
 }

@@ -3,9 +3,11 @@
 mod actors;
 pub mod andy_asteroids;
 pub mod boss;
+pub mod boss_talk;
 pub mod camera;
 mod combat;
 pub mod constants;
+pub mod decor;
 pub mod effects;
 pub mod entities;
 pub mod garden;
@@ -15,31 +17,39 @@ pub mod math;
 mod menus;
 pub mod player;
 mod player_physics;
+mod population;
 mod progression;
 pub mod save;
 pub mod snot_a_problem;
+pub mod terrain;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_compost;
 #[cfg(test)]
+mod tests_explore;
+#[cfg(test)]
+mod tests_monkey;
+#[cfg(test)]
 mod tests_progression;
 
 use andy_asteroids::AndyAsteroidsState;
 use boss::{BossKind, BossPhase, BossStepSignal, ChuckBoss, CowOrbitFinale};
+use boss_talk::BossTalk;
 use camera::GameCamera;
 use constants::{
     AIR_ACCEL, AIR_DECEL, APEX_GRAVITY_MULT, APEX_VEL_THRESHOLD, CORNER_CORRECTION_PX, COYOTE_TIME,
-    DROP_THROUGH_TIME, EXTRA_LIFE_SCORE_STEP, FALL_GRAVITY, FIXED_DT, GROUND_ACCEL, GROUND_DECEL,
-    HELI_MAX_FALL_SPEED, JUMP_BUFFER_TIME, JUMP_VELOCITY, MAX_FALL_SPEED, MAX_FRAME_DT,
-    MAX_SUPER_HEALTH, MEGA_COOLDOWN, MEGA_DAMAGE, MEGA_SPEED, PLASMA_COOLDOWN, PLASMA_DAMAGE,
-    PLASMA_MAX, PLASMA_REGEN_CAP, PLASMA_REGEN_PER_SEC, PLASMA_SPEED, PLAYER_CROUCH_SPEED_MULT,
-    PLAYER_HEIGHT, PLAYER_RUN_SPEED, PLAYER_WIDTH, RETRO_4_3_WIDTH, RISE_GRAVITY, START_LIVES,
-    TIRE_BOUNCE_VEL, TIRE_SUPER_BOUNCE_VEL, UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY,
-    VARIABLE_JUMP_CUT, VIRTUAL_WIDTH, WHIP_COOLDOWN, WHIP_DAMAGE, WHIP_DURATION,
-    WHIP_SWING_COOLDOWN, WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY, WHIP_SWING_LATCH_RADIUS,
-    WHIP_SWING_MIN_HOLD_TIME, WHIP_SWING_PUMP,
+    DROP_THROUGH_TIME, DUEL_SIGN_SECS, ENTRANCE_BACK_SECS, EXTRA_LIFE_SCORE_STEP, FALL_GRAVITY,
+    FIXED_DT, GROUND_ACCEL, GROUND_DECEL, HELI_MAX_FALL_SPEED, JUMP_BUFFER_TIME, JUMP_VELOCITY,
+    MAX_FALL_SPEED, MAX_FRAME_DT, MAX_SUPER_HEALTH, MEGA_COOLDOWN, MEGA_DAMAGE, MEGA_SPEED,
+    PLASMA_COOLDOWN, PLASMA_DAMAGE, PLASMA_MAX, PLASMA_REGEN_CAP, PLASMA_REGEN_PER_SEC,
+    PLASMA_SPEED, PLAYER_CROUCH_SPEED_MULT, PLAYER_HEIGHT, PLAYER_RUN_SPEED, PLAYER_WIDTH,
+    RETRO_4_3_WIDTH, RISE_GRAVITY, START_LIVES, TIRE_BOUNCE_VEL, TIRE_SUPER_BOUNCE_VEL,
+    UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY, VARIABLE_JUMP_CUT, VIRTUAL_WIDTH,
+    WHIP_BOSS_DAMAGE, WHIP_COOLDOWN, WHIP_DAMAGE, WHIP_DURATION, WHIP_SWING_COOLDOWN,
+    WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY, WHIP_SWING_LATCH_RADIUS, WHIP_SWING_MIN_HOLD_TIME,
+    WHIP_SWING_PUMP,
 };
 use effects::{EffectsState, ParticleKind};
 use entities::{EnemyKind, PeterPuppy, PickupKind, Projectile, ProjectileKind};
@@ -48,7 +58,7 @@ use ghost::{GhostRecorder, GhostTrack};
 use level::{LevelData, PlatformKind, StageId};
 use math::{approach, Rect, Vec2};
 use player::{Facing, Player, WhipSwing};
-use save::SaveData;
+use save::{CampaignProgress, SaveData};
 use snot_a_problem::SnotAProblemState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,11 +104,19 @@ pub enum GameEvent {
     CowOrbitLanded,
     RocketBoost,
     FireballFired,
+    AcidSpat,
+    SporesPuffed,
+    Splash,
+    TrumpetBlast,
+    Flushed,
     RaceFinished,
+    /// The gullet draws breath and sneezes.
+    Sneeze,
     SubBump,
     BungeeSnap,
     PeterWhipped,
     PeterMonster,
+    DecorHit,
     TailThrown,
     TailJoined,
     TailSpring,
@@ -110,6 +128,26 @@ pub enum GameEvent {
     AssetReloaded,
     MenuMove,
     MenuSelect,
+}
+
+impl GameEvent {
+    /// How much the gamepad shakes along, from 0 to 1.
+    pub fn rumble(self) -> f32 {
+        match self {
+            GameEvent::PlayerDied | GameEvent::BossDefeated | GameEvent::CowOrbitLanded => 1.0,
+            GameEvent::BossRoar | GameEvent::RaceFinished => 0.75,
+            GameEvent::PlayerHurt | GameEvent::PeterMonster | GameEvent::MegaFired => 0.6,
+            GameEvent::CompactorSlam
+            | GameEvent::TrumpetBlast
+            | GameEvent::Flushed
+            | GameEvent::BungeeSnap
+            | GameEvent::CowLaunched
+            | GameEvent::RocketBoost => 0.45,
+            GameEvent::EnemyDefeated | GameEvent::SubBump | GameEvent::Splash => 0.3,
+            GameEvent::BossHit | GameEvent::PeterWhipped => 0.18,
+            _ => 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -246,14 +284,27 @@ pub struct GameState {
     pub events: Vec<GameEvent>,
     pub save_data: SaveData,
     pub save_dirty: bool,
+    pub hills: Vec<terrain::Hill>,
+    pub decor: Vec<decor::Decor>,
     pub gamepad_name: Option<String>,
+    /// Whether the last input came from the gamepad; decides which buttons are shown.
+    pub uses_gamepad: bool,
     pub score: u32,
     pub campaign_score: u32,
+    /// Choice on the title page: start over although there is saved progress.
+    pub campaign_from_start: bool,
     pub elapsed_time: f32,
     pub enemies_defeated: u32,
     pub cow_launched: bool,
     pub current_checkpoint: Vec2,
     pub boss_arena_locked: bool,
+    /// Time since the dumpling reached its pot.
+    pub homecoming: Option<f32>,
+    /// Seconds left of the scene in which Jakob loses a life.
+    pub death_scene: Option<f32>,
+    pub boss_talk: BossTalk,
+    /// Seconds left of the boss's entrance; `None` until it has begun in this run.
+    pub boss_entrance: Option<f32>,
     pub paused_from_screen: GameScreen,
     pub settings_return_screen: GameScreen,
     pub menu_cursor: usize,
@@ -264,6 +315,8 @@ pub struct GameState {
     pub sim_time: f32,
     /// Last position where the player stood on stable, hazard-free ground (pit rescue target).
     pub last_safe_ground: Option<Vec2>,
+    /// Air station visited last; a life lost in the submarine goes on from there.
+    pub last_air_station: Option<Vec2>,
     /// Stage score at which the next bonus life is awarded.
     pub next_extra_life_score: u32,
     /// Path of the current attempt, saved as the stage ghost when it sets a new best time.
@@ -279,11 +332,13 @@ pub struct GameState {
 
 impl GameState {
     pub fn new() -> Self {
-        let level = LevelData::build_new_junk_city();
+        let mut level = LevelData::build_new_junk_city();
+        let hills = terrain::raise_hills(&mut level);
         let player = Player::new(level.player_spawn);
         let boss = level.initial_boss.clone();
         let camera = GameCamera::new(player.center());
         let current_checkpoint = level.player_spawn;
+        let decor = decor::place_decor(&level, &hills);
         Self {
             screen: GameScreen::Title,
             display: DisplaySettings::default(),
@@ -305,14 +360,22 @@ impl GameState {
             events: Vec::new(),
             save_data: SaveData::default(),
             save_dirty: false,
+            hills,
+            decor,
             gamepad_name: None,
+            uses_gamepad: false,
             score: 0,
             campaign_score: 0,
+            campaign_from_start: false,
             elapsed_time: 0.0,
             enemies_defeated: 0,
             cow_launched: false,
             current_checkpoint,
             boss_arena_locked: false,
+            boss_entrance: None,
+            boss_talk: BossTalk::default(),
+            death_scene: None,
+            homecoming: None,
             paused_from_screen: GameScreen::Playing,
             settings_return_screen: GameScreen::Title,
             menu_cursor: 0,
@@ -322,6 +385,7 @@ impl GameState {
             toast_message: None,
             sim_time: 0.0,
             last_safe_ground: None,
+            last_air_station: None,
             next_extra_life_score: EXTRA_LIFE_SCORE_STEP,
             ghost_recorder: GhostRecorder::new(),
             ghost_playback: None,
@@ -336,6 +400,35 @@ impl GameState {
     pub fn apply_save(&mut self, data: SaveData) {
         self.garden_start_room = data.garden_last;
         self.save_data = data;
+        if self.save_data.campaign.is_none() {
+            self.save_data.campaign = self.progress_of_older_saves();
+        }
+    }
+
+    /// Files from before the campaign was saved only know the cleared stages: go on after them.
+    fn progress_of_older_saves(&self) -> Option<CampaignProgress> {
+        let done = &self.save_data.completed_stages;
+        let finale = StageId::Buttville.index();
+        if !done[0] || done[finale] {
+            return None;
+        }
+        let stage = (1..=finale).find(|&i| !done[i])?;
+        Some(CampaignProgress {
+            stage,
+            lives: self.save_data.settings.difficulty.start_lives().max(1),
+            mega: 3,
+            score: 0,
+        })
+    }
+
+    /// Remembers which device was used last. Without any input nothing changes.
+    pub fn note_input_device(&mut self, keyboard: &InputState, gamepad: &InputState) {
+        let idle = InputState::default();
+        if *gamepad != idle {
+            self.uses_gamepad = true;
+        } else if *keyboard != idle {
+            self.uses_gamepad = false;
+        }
     }
 
     pub fn show_toast(&mut self, msg: impl Into<String>, secs: f32) {
@@ -346,7 +439,21 @@ impl GameState {
     pub fn start_new_game(&mut self) {
         self.campaign_mode = true;
         self.campaign_score = 0;
+        self.campaign_from_start = false;
         self.start_stage(StageId::NewJunkCity, false);
+    }
+
+    /// Goes on with the saved campaign, or starts it if there is none.
+    pub fn continue_campaign(&mut self) {
+        let Some(progress) = self.save_data.campaign else {
+            self.start_new_game();
+            return;
+        };
+        self.campaign_mode = true;
+        self.campaign_score = progress.score;
+        self.player.lives = progress.lives;
+        self.player.mega_ammo = progress.mega;
+        self.start_stage(StageId::ALL[progress.stage], true);
     }
 
     /// Loads a specific stage; when `carry_campaign` is true, keeps remaining player lives & score.
@@ -375,6 +482,7 @@ impl GameState {
         self.cow_launched = false;
         self.peter_puppy = None;
         self.last_safe_ground = None;
+        self.last_air_station = None;
         self.next_extra_life_score = EXTRA_LIFE_SCORE_STEP;
         self.ghost_recorder = GhostRecorder::new();
         self.ghost_playback = self.save_data.ghosts[stage.index()].clone();
@@ -407,6 +515,10 @@ impl GameState {
                     self.peter_puppy =
                         Some(PeterPuppy::new(peter_pos.x, peter_pos.y + 28.0, house_x));
                 }
+                self.level.add_upper_path();
+                population::populate(&mut self.level, self.save_data.settings.difficulty);
+                self.hills = terrain::raise_hills(&mut self.level);
+                self.decor = decor::place_decor(&self.level, &self.hills);
                 self.boss = self.level.initial_boss.clone();
                 self.cow_finale = CowOrbitFinale::new();
                 self.camera = GameCamera::new(self.player.center());
@@ -414,6 +526,10 @@ impl GameState {
                 self.projectiles.clear();
                 self.current_checkpoint = self.level.player_spawn;
                 self.boss_arena_locked = false;
+                self.boss_entrance = None;
+                self.boss_talk = BossTalk::default();
+                self.death_scene = None;
+                self.homecoming = None;
                 self.screen = GameScreen::Playing;
             }
             StageId::AndyAsteroids => {
@@ -478,6 +594,15 @@ impl GameState {
             self.cow_launched,
             cleared,
         );
+        // The race goes on either way, everything else has to be won.
+        if self.campaign_mode && (cleared || self.current_stage == StageId::AndyAsteroids) {
+            self.save_data.campaign = self.current_stage.next().map(|next| CampaignProgress {
+                stage: next.index(),
+                lives: self.player.lives,
+                mega: self.player.mega_ammo,
+                score: total,
+            });
+        }
         self.save_dirty = true;
     }
 
@@ -527,7 +652,9 @@ impl GameState {
                     let mut step_input = *input;
                     step_input.merge_latched(&self.latched_input);
                     self.latched_input.consume_edges();
-                    self.elapsed_time += FIXED_DT;
+                    if self.andy_race.finish_age.is_none() {
+                        self.elapsed_time += FIXED_DT;
+                    }
                     self.andy_race.step(FIXED_DT, &step_input, &mut self.events);
                     self.score = self.andy_race.score_gained;
                     self.accumulator -= FIXED_DT;
@@ -563,8 +690,12 @@ impl GameState {
                     let mut step_input = *input;
                     step_input.merge_latched(&self.latched_input);
                     self.latched_input.consume_edges();
-                    self.elapsed_time += FIXED_DT;
-                    self.snot_duel.step(FIXED_DT, &step_input, &mut self.events);
+                    if self.snot_duel.meal.is_none() {
+                        self.elapsed_time += FIXED_DT;
+                    }
+                    if self.elapsed_time >= DUEL_SIGN_SECS {
+                        self.snot_duel.step(FIXED_DT, &step_input, &mut self.events);
+                    }
                     self.score = self.snot_duel.score_gained;
                     self.accumulator -= FIXED_DT;
                     if self.snot_duel.player_cord_snapped {
@@ -700,8 +831,22 @@ impl GameState {
         } else {
             VIRTUAL_WIDTH
         };
-        self.camera
-            .update(self.player.center(), self.player.facing, world_bounds, dt);
+        let (focus, facing) = if self
+            .boss_entrance
+            .is_some_and(|left| left > ENTRANCE_BACK_SECS)
+        {
+            (self.boss.center(), Facing::Left)
+        } else {
+            (self.player.center(), self.player.facing)
+        };
+        self.camera.update(focus, facing, world_bounds, dt);
+
+        if self.run_death_scene(dt, input)
+            || self.run_boss_entrance(dt)
+            || self.run_homecoming(dt, input)
+        {
+            return;
+        }
 
         if self.effects.hit_stop_timer > 0.0 {
             self.effects.hit_stop_timer = (self.effects.hit_stop_timer - dt).max(0.0);
@@ -719,6 +864,7 @@ impl GameState {
         self.track_safe_ground();
         self.update_cow_catapult(dt);
         self.update_pickups_and_checkpoints(dt);
+        self.update_decor(dt);
         self.update_projectiles(dt);
         self.update_enemies(dt);
         self.update_peter_puppy(dt);

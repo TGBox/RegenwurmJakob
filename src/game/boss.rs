@@ -1,5 +1,6 @@
 //! Boss 3-phase AI (Chuck & Evil the Cat) and the iconic Cow-from-Orbit finale.
 
+use super::constants::FALL_GRAVITY;
 use super::entities::{Projectile, ProjectileKind};
 use super::math::{Rect, Vec2};
 use super::player::Facing;
@@ -8,6 +9,18 @@ use super::player::Facing;
 const TUBER_BURROW_TOTAL: f32 = 2.1;
 const TUBER_BURROW_DIG: f32 = 0.45;
 const TUBER_BURROW_ERUPT: f32 = 0.5;
+
+/// Paper rain: flight time of a disc in seconds, height it is spat to, discs per rain.
+const PAPER_FLIGHT: f32 = 1.7;
+const PAPER_HEIGHT: f32 = 300.0;
+const PAPER_COUNT: u8 = 8;
+
+/// The rubber duck: jumps in a row and their speed upwards.
+const HOPS: u8 = 3;
+const HOP_SPEED: f32 = 540.0;
+
+/// Visible squat before a jump slam (seconds).
+pub const SLAM_WINDUP: f32 = 0.42;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BossKind {
@@ -18,6 +31,20 @@ pub enum BossKind {
     QueenSlugForAButt,
     /// Original bonus boss: a giant potato tuber that burrows through the compost.
     TuberKing,
+}
+
+impl BossKind {
+    /// Name and what is written below it.
+    pub fn title(self) -> (&'static str, &'static str) {
+        match self {
+            BossKind::Chuck => ("SCHLEUDER-HORST", "1400 UMDREHUNGEN WAHNSINN"),
+            BossKind::EvilTheCat => ("OBERAMTSRAT LOCHER", "ANTRAG ABGELEHNT"),
+            BossKind::MechaFeline => ("ADMIRAL QUIETSCH", "MIT KERNSEIFE KEVIN"),
+            BossKind::ProfessorChicken => ("PROFESSOR SUPPENHIRN", "LEICHT KÖCHELND"),
+            BossKind::QueenSlugForAButt => ("KÖNIGIN OHRENSCHMALZ", "FINALE"),
+            BossKind::TuberKing => ("KÖNIG KNOLLGRIMM", "HERR DES KOMPOSTS"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +65,14 @@ pub enum BossAction {
     FlameDash,
     /// Tuber king digs underground and erupts beneath the player.
     Burrow,
+    /// The hole puncher spits its waste upwards, it rains down all over the arena.
+    PaperRain,
+    /// The rubber duck bounces towards the player, who can run through below it.
+    Hop,
+    /// The soup brain tips out soup that stays on the floor as hot puddles.
+    SoupBombs,
+    /// The queen calls wasps.
+    Summon,
     Recover,
 }
 
@@ -54,6 +89,8 @@ pub struct ChuckBoss {
     pub action: BossAction,
     pub action_timer: f32,
     pub sub_timer: f32,
+    /// Attacks started so far; the first boss alternates by it instead of by its health.
+    pub attack_count: u32,
     pub shots_remaining: u8,
     pub facing: Facing,
     pub flash_timer: f32,
@@ -73,6 +110,8 @@ pub enum BossStepSignal {
     Roar,
     SlamShockwave,
     Fireball,
+    Hopped,
+    Summon,
     DefeatExplosion,
     FinaleReady,
 }
@@ -92,6 +131,7 @@ impl ChuckBoss {
             action: BossAction::Intro,
             action_timer: 1.0,
             sub_timer: 0.0,
+            attack_count: 0,
             shots_remaining: 0,
             facing: Facing::Left,
             flash_timer: 0.0,
@@ -124,6 +164,7 @@ impl ChuckBoss {
             action: BossAction::Intro,
             action_timer: 0.85,
             sub_timer: 0.0,
+            attack_count: 0,
             shots_remaining: 0,
             facing: Facing::Left,
             flash_timer: 0.0,
@@ -156,6 +197,7 @@ impl ChuckBoss {
             action: BossAction::Intro,
             action_timer: 0.85,
             sub_timer: 0.0,
+            attack_count: 0,
             shots_remaining: 0,
             facing: Facing::Left,
             flash_timer: 0.0,
@@ -188,6 +230,7 @@ impl ChuckBoss {
             action: BossAction::Intro,
             action_timer: 0.85,
             sub_timer: 0.0,
+            attack_count: 0,
             shots_remaining: 0,
             facing: Facing::Left,
             flash_timer: 0.0,
@@ -216,6 +259,7 @@ impl ChuckBoss {
             action: BossAction::Intro,
             action_timer: 0.9,
             sub_timer: 0.0,
+            attack_count: 0,
             shots_remaining: 0,
             facing: Facing::Left,
             flash_timer: 0.0,
@@ -248,6 +292,7 @@ impl ChuckBoss {
             action: BossAction::Intro,
             action_timer: 0.85,
             sub_timer: 0.0,
+            attack_count: 0,
             shots_remaining: 0,
             facing: Facing::Left,
             flash_timer: 0.0,
@@ -259,6 +304,13 @@ impl ChuckBoss {
             on_ground: true,
             burrow_depth: 0.0,
         }
+    }
+
+    /// Where shots and head attacks hit. The figures are drawn larger than the body that
+    /// touches Jakob, so everything that looks like a hit counts.
+    pub fn hurtbox(&self) -> Rect {
+        let b = self.bounds();
+        Rect::new(b.x - 14.0, b.y - 38.0, b.w + 28.0, b.h + 38.0)
     }
 
     pub fn bounds(&self) -> Rect {
@@ -524,20 +576,28 @@ impl ChuckBoss {
                 let dash_dir = self.facing.sign();
                 self.vel.x = dash_dir * 380.0;
                 self.sub_timer -= dt;
-                if self.sub_timer <= 0.0 {
+                // The duck has nothing hot to lose.
+                let trail = match self.kind {
+                    BossKind::MechaFeline => None,
+                    BossKind::ProfessorChicken => Some(ProjectileKind::AcidBlob),
+                    _ => Some(ProjectileKind::Fireball),
+                };
+                if let (true, Some(kind)) = (self.sub_timer <= 0.0, trail) {
                     self.sub_timer = 0.22;
                     projectiles.push(Projectile {
                         pos: Vec2::new(self.center().x, self.floor_y - 16.0),
                         vel: Vec2::new(-dash_dir * 60.0, -180.0),
                         radius: 9.0,
-                        kind: ProjectileKind::Fireball,
+                        kind,
                         damage: 15,
                         from_player: false,
                         lifetime: 1.4,
                         gravity_scale: 0.4,
                         alive: true,
                     });
-                    signal = BossStepSignal::Fireball;
+                    if kind == ProjectileKind::Fireball {
+                        signal = BossStepSignal::Fireball;
+                    }
                 }
                 if self.action_timer <= 0.0 {
                     self.vel.x = 0.0;
@@ -546,7 +606,11 @@ impl ChuckBoss {
                 }
             }
             BossAction::JumpSlam => {
-                if self.on_ground && self.action_timer > 0.35 {
+                let winding_up = self.on_ground && self.sub_timer > 0.0;
+                self.sub_timer -= dt;
+                if winding_up {
+                    self.vel.x = 0.0;
+                } else if self.on_ground && self.action_timer > 0.35 {
                     let jump_dir = (player_center.x - self.center().x).clamp(-260.0, 260.0);
                     self.vel.x = jump_dir * 1.45;
                     self.vel.y = -590.0;
@@ -577,6 +641,101 @@ impl ChuckBoss {
                     self.action_timer = 0.6 / speed_mult;
                 }
             }
+            BossAction::PaperRain => {
+                self.vel.x = 0.0;
+                self.sub_timer -= dt;
+                if self.sub_timer <= 0.0 && self.shots_remaining > 0 {
+                    self.shots_remaining -= 1;
+                    self.sub_timer = 0.11;
+                    let from = Vec2::new(self.center().x, self.pos.y - 10.0);
+                    // Every second rain falls into the gaps of the one before.
+                    let shift = 0.25 + 0.5 * (self.attack_count % 2) as f32;
+                    let place = (self.shots_remaining as f32 + shift) / PAPER_COUNT as f32;
+                    let target = self.arena_min_x + (self.arena_max_x - self.arena_min_x) * place;
+                    let gravity = 8.0 * PAPER_HEIGHT / (PAPER_FLIGHT * PAPER_FLIGHT);
+                    projectiles.push(Projectile {
+                        pos: from,
+                        vel: Vec2::new(
+                            (target - from.x) / PAPER_FLIGHT,
+                            -gravity * PAPER_FLIGHT * 0.5,
+                        ),
+                        radius: 10.0,
+                        kind: ProjectileKind::Paper,
+                        damage: 15,
+                        from_player: false,
+                        lifetime: 4.0,
+                        gravity_scale: gravity / FALL_GRAVITY,
+                        alive: true,
+                    });
+                }
+                if self.action_timer <= 0.0 {
+                    self.action = BossAction::Patrol;
+                    self.action_timer = 1.0 / speed_mult;
+                }
+            }
+            BossAction::Hop => {
+                if self.on_ground {
+                    self.vel.x = 0.0;
+                    self.sub_timer -= dt;
+                    if self.shots_remaining == 0 {
+                        self.action = BossAction::Recover;
+                        self.action_timer = 0.6;
+                    } else if self.sub_timer <= 0.0 {
+                        self.shots_remaining -= 1;
+                        self.vel = Vec2::new(self.facing.sign() * 215.0, -HOP_SPEED);
+                        self.on_ground = false;
+                        signal = BossStepSignal::Hopped;
+                    }
+                } else {
+                    self.vel.y += 1450.0 * dt;
+                    if self.pos.y + self.size.y >= self.floor_y && self.vel.y > 0.0 {
+                        self.vel = Vec2::zero();
+                        self.on_ground = true;
+                        self.sub_timer = 0.2;
+                    }
+                }
+            }
+            BossAction::SoupBombs => {
+                self.vel.x = 0.0;
+                if self.shots_remaining > 0 && self.action_timer <= 0.45 {
+                    let from = Vec2::new(self.center().x, self.pos.y + 6.0);
+                    let gravity = FALL_GRAVITY * 0.4;
+                    const FLIGHT: f32 = 1.05;
+                    for i in 0..self.shots_remaining {
+                        // One where the player stands, the others to its left and right.
+                        let beside = [0.0, -125.0, 125.0][i as usize % 3];
+                        let target = (player_center.x + beside)
+                            .clamp(self.arena_min_x + 20.0, self.arena_max_x - 20.0);
+                        projectiles.push(Projectile {
+                            pos: from,
+                            vel: Vec2::new((target - from.x) / FLIGHT, -gravity * FLIGHT * 0.42),
+                            radius: 10.5,
+                            kind: ProjectileKind::SoupBomb,
+                            damage: 15,
+                            from_player: false,
+                            lifetime: 4.0,
+                            gravity_scale: 0.4,
+                            alive: true,
+                        });
+                    }
+                    self.shots_remaining = 0;
+                }
+                if self.action_timer <= 0.0 {
+                    self.action = BossAction::Patrol;
+                    self.action_timer = 1.0 / speed_mult;
+                }
+            }
+            BossAction::Summon => {
+                self.vel.x = 0.0;
+                if self.shots_remaining > 0 && self.action_timer <= 0.5 {
+                    self.shots_remaining = 0;
+                    signal = BossStepSignal::Summon;
+                }
+                if self.action_timer <= 0.0 {
+                    self.action = BossAction::Patrol;
+                    self.action_timer = 1.0 / speed_mult;
+                }
+            }
             BossAction::Burrow => {
                 signal = self.update_burrow(player_center, speed_mult, projectiles);
             }
@@ -591,7 +750,10 @@ impl ChuckBoss {
 
         // Integrate boss position and clamp inside boss arena.
         self.pos += self.vel * dt;
-        if self.pos.y + self.size.y >= self.floor_y {
+        // A slam lands in its own branch, which needs the falling speed to trigger the shockwave.
+        let slamming =
+            matches!(self.action, BossAction::JumpSlam | BossAction::Hop) && !self.on_ground;
+        if self.pos.y + self.size.y >= self.floor_y && !slamming {
             self.pos.y = self.floor_y - self.size.y;
             if self.vel.y > 0.0 {
                 self.vel.y = 0.0;
@@ -604,10 +766,28 @@ impl ChuckBoss {
         signal
     }
 
+    /// The attack nobody else has.
+    fn start_special(&mut self) {
+        let (action, shots, sub_timer, action_timer) = match self.kind {
+            BossKind::EvilTheCat => (BossAction::PaperRain, PAPER_COUNT, 0.35, 1.7),
+            BossKind::MechaFeline => (BossAction::Hop, HOPS, 0.35, 0.0),
+            BossKind::ProfessorChicken => (BossAction::SoupBombs, 3, 0.0, 0.95),
+            BossKind::QueenSlugForAButt => (BossAction::Summon, 1, 0.0, 1.1),
+            // These two have their own in the tables below.
+            BossKind::Chuck | BossKind::TuberKing => (BossAction::ThrowTire, 1, 0.0, 0.8),
+        };
+        self.action = action;
+        self.shots_remaining = shots;
+        self.sub_timer = sub_timer;
+        self.action_timer = action_timer;
+    }
+
     fn choose_next_attack(&mut self) {
+        let turn = self.attack_count;
+        self.attack_count += 1;
         match (self.kind, self.phase) {
             (BossKind::Chuck, BossPhase::Phase1) => {
-                if self.hp % 2 == 0 {
+                if turn.is_multiple_of(2) {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 2;
                     self.sub_timer = 0.2;
@@ -619,9 +799,14 @@ impl ChuckBoss {
                 }
             }
             (BossKind::Chuck, BossPhase::Phase2) => {
-                if self.hp % 3 == 0 {
+                if turn.is_multiple_of(3) {
                     self.action = BossAction::JumpSlam;
-                    self.action_timer = 0.8;
+                    self.sub_timer = SLAM_WINDUP;
+                    self.action_timer = 0.8 + SLAM_WINDUP;
+                } else if turn % 3 == 1 {
+                    self.action = BossAction::ThrowTire;
+                    self.shots_remaining = 1;
+                    self.action_timer = 0.85;
                 } else {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 3;
@@ -630,9 +815,10 @@ impl ChuckBoss {
                 }
             }
             (BossKind::Chuck, BossPhase::Phase3) => {
-                if self.hp % 2 == 0 {
+                if turn.is_multiple_of(2) {
                     self.action = BossAction::JumpSlam;
-                    self.action_timer = 0.75;
+                    self.sub_timer = SLAM_WINDUP;
+                    self.action_timer = 0.75 + SLAM_WINDUP;
                 } else {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 3;
@@ -647,7 +833,7 @@ impl ChuckBoss {
                 | BossKind::QueenSlugForAButt,
                 BossPhase::Phase1,
             ) => {
-                if self.hp % 2 == 0 {
+                if turn.is_multiple_of(2) {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 2;
                     self.sub_timer = 0.16;
@@ -664,40 +850,45 @@ impl ChuckBoss {
                 | BossKind::ProfessorChicken
                 | BossKind::QueenSlugForAButt,
                 BossPhase::Phase2,
-            ) => {
-                if self.hp % 2 == 0 {
+            ) => match turn % 3 {
+                0 => {
                     self.action = BossAction::FlameDash;
                     self.sub_timer = 0.12;
                     self.action_timer = 0.95;
-                } else {
+                }
+                1 => self.start_special(),
+                _ => {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 3;
                     self.sub_timer = 0.14;
                     self.action_timer = 1.2;
                 }
-            }
+            },
             (
                 BossKind::EvilTheCat
                 | BossKind::MechaFeline
                 | BossKind::ProfessorChicken
                 | BossKind::QueenSlugForAButt,
                 BossPhase::Phase3,
-            ) => {
-                let pick = self.hp % 3;
-                if pick == 0 {
+            ) => match turn % 4 {
+                0 => self.start_special(),
+                1 => {
                     self.action = BossAction::JumpSlam;
-                    self.action_timer = 0.7;
-                } else if pick == 1 {
+                    self.sub_timer = SLAM_WINDUP;
+                    self.action_timer = 0.7 + SLAM_WINDUP;
+                }
+                2 => {
                     self.action = BossAction::FlameDash;
                     self.sub_timer = 0.10;
                     self.action_timer = 0.9;
-                } else {
+                }
+                _ => {
                     self.action = BossAction::SpitFish;
                     self.shots_remaining = 3;
                     self.sub_timer = 0.12;
                     self.action_timer = 1.0;
                 }
-            }
+            },
             (BossKind::TuberKing, phase) => {
                 let pick = self.hp % 3;
                 let (shots, burrow_chance) = match phase {

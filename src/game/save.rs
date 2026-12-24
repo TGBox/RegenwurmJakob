@@ -2,6 +2,7 @@
 
 use super::garden::room::ROOM_COUNT;
 use super::ghost::GhostTrack;
+use super::level::StageId;
 
 pub const STAGE_COUNT: usize = 10;
 
@@ -123,6 +124,8 @@ pub struct GameSettings {
     pub sfx_volume: u8,
     pub bgm_volume: u8,
     pub control_scheme: ControlScheme,
+    /// Whether the gamepad shakes along.
+    pub rumble: bool,
 }
 
 impl Default for GameSettings {
@@ -132,6 +135,7 @@ impl Default for GameSettings {
             sfx_volume: 80,
             bgm_volume: 50,
             control_scheme: ControlScheme::Standard,
+            rumble: true,
         }
     }
 }
@@ -144,8 +148,19 @@ pub struct HighScoreEntry {
     pub cow_launched: bool,
 }
 
+/// Where to go on with the campaign after a cleared level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CampaignProgress {
+    /// Index of the next stage; never the first one.
+    pub stage: usize,
+    pub lives: i32,
+    pub mega: u32,
+    pub score: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SaveData {
+    pub campaign: Option<CampaignProgress>,
     pub high_scores: Vec<HighScoreEntry>,
     pub best_stage_scores: [u32; STAGE_COUNT],
     pub best_stage_times: [Option<f32>; STAGE_COUNT],
@@ -237,6 +252,13 @@ impl SaveData {
             self.settings.bgm_volume.min(100),
             self.settings.control_scheme.index()
         ));
+        out.push_str(&format!("rumble,{}\n", self.settings.rumble as u8));
+        if let Some(c) = &self.campaign {
+            out.push_str(&format!(
+                "campaign,{},{},{},{}\n",
+                c.stage, c.lives, c.mega, c.score
+            ));
+        }
         out.push_str(&format!("garden,{}\n", self.garden_room));
         out.push_str(&format!("garden_last,{}\n", self.garden_last));
         for (i, found) in self.garden_dew.iter().enumerate().filter(|(_, n)| **n > 0) {
@@ -299,9 +321,11 @@ impl SaveData {
                             sfx_volume: sfx.min(100),
                             bgm_volume: bgm.min(100),
                             control_scheme: ControlScheme::from_index(scheme),
+                            rumble: data.settings.rumble,
                         };
                     }
                 }
+                ["rumble", on] => data.settings.rumble = *on != "0",
                 ["stage", idx_s, done_s, score_s, time_s] => {
                     if let (Ok(idx), Ok(done), Ok(best_score)) = (
                         idx_s.parse::<usize>(),
@@ -334,6 +358,23 @@ impl SaveData {
                                 stage_index: stage_index.min(STAGE_COUNT - 1),
                                 elapsed_secs: elapsed_secs.max(0.0),
                                 cow_launched: cow != 0,
+                            });
+                        }
+                    }
+                }
+                ["campaign", stage_s, lives_s, mega_s, score_s] => {
+                    if let (Ok(stage), Ok(lives), Ok(mega), Ok(score)) = (
+                        stage_s.parse::<usize>(),
+                        lives_s.parse::<i32>(),
+                        mega_s.parse::<u32>(),
+                        score_s.parse::<u32>(),
+                    ) {
+                        if (1..=StageId::Buttville.index()).contains(&stage) {
+                            data.campaign = Some(CampaignProgress {
+                                stage,
+                                lives: lives.clamp(1, 99),
+                                mega: mega.min(99),
+                                score,
                             });
                         }
                     }
@@ -409,6 +450,7 @@ mod tests {
                 sfx_volume: 65,
                 bgm_volume: 40,
                 control_scheme: ControlScheme::LeftHanded,
+                rumble: false,
             },
             ..Default::default()
         };

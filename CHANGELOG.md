@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v1.0.0
+
+- 2026-12-24 (c044beb): feat: next crazy auto run
+
 ## SemVer v0.9.1
 
-- 2026-12-23 (6bf1b84): fix: fix ci.yml to remove the useless deployment page from the github
+- 2026-12-23 (7243b90): fix: fix ci.yml to remove the useless deployment page from the github
 
 ## SemVer v0.9.0
 

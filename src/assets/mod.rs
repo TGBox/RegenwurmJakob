@@ -1,7 +1,8 @@
-//! Asset manager loading optional local SNES spritesheets & audio with procedural fallbacks.
+//! Asset manager: embedded sprite sheets, bitmap font and audio with synthesized fallbacks.
 
-pub mod atlas;
-pub mod procedural_art;
+pub mod font;
+mod music;
+pub mod sheets;
 pub mod synth_audio;
 
 use std::collections::HashMap;
@@ -12,15 +13,9 @@ use macroquad::prelude::*;
 
 use crate::game::level::StageId;
 use crate::game::{GameEvent, GameScreen};
-use atlas::{AtlasConfig, SpriteKey};
-use procedural_art::{generate_procedural_sprite, PixelFont};
+use font::PixelFont;
+use sheets::SheetSet;
 use synth_audio::{generate_wav, SoundKey};
-
-#[derive(Clone)]
-pub struct SpriteDrawable {
-    pub texture: Texture2D,
-    pub source: Option<Rect>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BgmTrack {
@@ -38,63 +33,17 @@ enum BgmTrack {
 }
 
 pub struct AssetManager {
-    pub sprites: HashMap<SpriteKey, SpriteDrawable>,
+    pub sheets: SheetSet,
     pub font: PixelFont,
     pub sounds: HashMap<SoundKey, Sound>,
-    pub external_sprites_loaded: usize,
     pub external_audio_loaded: usize,
     active_bgm: Option<BgmTrack>,
     active_bgm_volume: u8,
 }
 
 impl AssetManager {
-    /// Loads sprites (`atlas.cfg` + PNGs), audio (`.wav`/`.ogg`), and procedural fallbacks once at startup.
+    /// Loads sheets, font and audio (`.wav`/`.ogg` with synthesized fallbacks) once at startup.
     pub async fn load() -> Self {
-        let mut sprites = HashMap::new();
-        let mut external_sprites_loaded = 0usize;
-
-        // 1. Optional external spritesheets via `assets/sprites/atlas.cfg`.
-        if let Ok(cfg_text) = std::fs::read_to_string("assets/sprites/atlas.cfg") {
-            if let Ok(regions) = AtlasConfig::parse(&cfg_text) {
-                let mut sheet_cache: HashMap<(String, Option<[u8; 3]>), Texture2D> = HashMap::new();
-                for (key, region) in regions {
-                    let cache_key = (region.file.clone(), region.chroma_key);
-                    let tex = if let Some(existing) = sheet_cache.get(&cache_key) {
-                        Some(existing.clone())
-                    } else {
-                        let path = Path::new("assets/sprites").join(&region.file);
-                        load_png_with_chroma(&path, region.chroma_key).inspect(|t| {
-                            sheet_cache.insert(cache_key, t.clone());
-                        })
-                    };
-                    if let Some(texture) = tex {
-                        sprites.insert(
-                            key,
-                            SpriteDrawable {
-                                texture,
-                                source: Some(Rect::new(
-                                    region.x as f32,
-                                    region.y as f32,
-                                    region.w as f32,
-                                    region.h as f32,
-                                )),
-                            },
-                        );
-                        external_sprites_loaded += 1;
-                    }
-                }
-            }
-        }
-
-        // Fill every missing sprite key with 16-bit procedural pixel art.
-        for key in SpriteKey::ALL {
-            sprites.entry(key).or_insert_with(|| SpriteDrawable {
-                texture: generate_procedural_sprite(key),
-                source: None,
-            });
-        }
-
-        // 2. Load audio (.wav or .ogg in `assets/audio/`), falling back to synthesized WAVs.
         let mut sounds = HashMap::new();
         let mut external_audio_loaded = 0usize;
         for key in SoundKey::ALL {
@@ -117,40 +66,12 @@ impl AssetManager {
         }
 
         Self {
-            sprites,
+            sheets: SheetSet::load(),
             font: PixelFont::build(),
             sounds,
-            external_sprites_loaded,
             external_audio_loaded,
             active_bgm: None,
             active_bgm_volume: 50,
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_sprite(
-        &self,
-        key: SpriteKey,
-        dest_x: f32,
-        dest_y: f32,
-        dest_w: f32,
-        dest_h: f32,
-        flip_x: bool,
-        tint: Color,
-    ) {
-        if let Some(drawable) = self.sprites.get(&key) {
-            draw_texture_ex(
-                &drawable.texture,
-                dest_x,
-                dest_y,
-                tint,
-                DrawTextureParams {
-                    dest_size: Some(vec2(dest_w, dest_h)),
-                    source: drawable.source,
-                    flip_x,
-                    ..Default::default()
-                },
-            );
         }
     }
 
@@ -182,7 +103,8 @@ impl AssetManager {
                 GameEvent::TireBounce => SoundKey::TireBounce,
                 GameEvent::EnemyHit | GameEvent::BossHit => SoundKey::EnemyHit,
                 GameEvent::EnemyDefeated => SoundKey::EnemyDefeat,
-                GameEvent::PlayerHurt | GameEvent::PlayerDied => SoundKey::PlayerHurt,
+                GameEvent::PlayerHurt => SoundKey::PlayerHurt,
+                GameEvent::PlayerDied => SoundKey::FallApart,
                 GameEvent::PickupCollected => SoundKey::Pickup,
                 GameEvent::CheckpointActivated => SoundKey::Checkpoint,
                 GameEvent::CowLaunched | GameEvent::CowOrbitLanded => SoundKey::CowMoo,
@@ -191,11 +113,18 @@ impl AssetManager {
                 GameEvent::BossDefeated => SoundKey::BossDefeat,
                 GameEvent::RocketBoost => SoundKey::RocketBoost,
                 GameEvent::FireballFired => SoundKey::Fireball,
+                GameEvent::AcidSpat => SoundKey::AcidSpit,
+                GameEvent::SporesPuffed => SoundKey::SporePuff,
+                GameEvent::Splash => SoundKey::Splash,
+                GameEvent::Flushed => SoundKey::Flush,
+                GameEvent::TrumpetBlast => SoundKey::TrumpetBlast,
                 GameEvent::RaceFinished => SoundKey::GroovyFanfare,
+                GameEvent::Sneeze => SoundKey::Sneeze,
                 GameEvent::SubBump => SoundKey::SubBump,
                 GameEvent::BungeeSnap => SoundKey::BungeeSnap,
                 GameEvent::PeterWhipped => SoundKey::PeterWhipped,
                 GameEvent::PeterMonster => SoundKey::PeterMonster,
+                GameEvent::DecorHit => SoundKey::DecorSqueak,
                 GameEvent::TailThrown => SoundKey::TailThrow,
                 GameEvent::TailJoined => SoundKey::TailJoin,
                 GameEvent::TailSpring => SoundKey::TailSpring,
@@ -301,19 +230,4 @@ fn track_to_sound_key(track: BgmTrack) -> SoundKey {
         BgmTrack::Garden => SoundKey::BgmGarden,
         BgmTrack::Boss => SoundKey::BgmBoss,
     }
-}
-
-fn load_png_with_chroma(path: &Path, chroma_key: Option<[u8; 3]>) -> Option<Texture2D> {
-    let bytes = std::fs::read(path).ok()?;
-    let mut img = Image::from_file_with_format(&bytes, Some(ImageFormat::Png)).ok()?;
-    if let Some([kr, kg, kb]) = chroma_key {
-        for px in img.bytes.as_chunks_mut::<4>().0 {
-            if px[0] == kr && px[1] == kg && px[2] == kb {
-                px[3] = 0;
-            }
-        }
-    }
-    let tex = Texture2D::from_image(&img);
-    tex.set_filter(FilterMode::Nearest);
-    Some(tex)
 }

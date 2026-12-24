@@ -212,6 +212,7 @@ async fn main() {
 
         let mut input = gather_keyboard_input(state.save_data.settings.control_scheme);
         let pad_input = pad.poll();
+        state.note_input_device(&input, &pad_input);
         input.merge(&pad_input);
         state.gamepad_name = pad.connected_name();
 
@@ -242,6 +243,10 @@ async fn main() {
             state.display.muted,
             state.save_data.settings.sfx_volume,
         );
+        if state.uses_gamepad && state.save_data.settings.rumble {
+            let strongest = events.iter().map(|event| event.rumble());
+            pad.rumble(strongest.fold(0.0, f32::max));
+        }
         assets.sync_bgm(
             state.screen,
             state.current_stage,

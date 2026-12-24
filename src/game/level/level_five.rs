@@ -115,28 +115,78 @@ impl LevelData {
             PickupKind::SuperAtom,
             1.2,
         ));
+        checkpoints.push(Checkpoint::new(2060.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(4260.0, FLOOR_Y));
 
         // ZONE 3 (4400..7000): Pocket-Hamster Sprint Track!
-        platforms.push(Platform::solid(
-            4400.0,
-            FLOOR_Y,
-            2600.0,
-            220.0,
-            PlatformStyle::Conveyor,
-        ));
+        // Spilled soup to jump over, tables in the way, and rows of brains for the vacuum cleaner.
+        const POOLS: [(f32, f32); 4] = [
+            (5010.0, 130.0),
+            (5560.0, 150.0),
+            (6130.0, 140.0),
+            (6560.0, 150.0),
+        ];
+        let mut belt_x = 4400.0;
+        for (x, w) in POOLS.into_iter().chain([(7000.0, 0.0)]) {
+            platforms.push(Platform::solid(
+                belt_x,
+                FLOOR_Y,
+                x - belt_x,
+                220.0,
+                PlatformStyle::Conveyor,
+            ));
+            belt_x = x + w;
+            if w == 0.0 {
+                break;
+            }
+            platforms.push(Platform::solid(
+                x,
+                FLOOR_Y + 55.0,
+                w,
+                165.0,
+                PlatformStyle::ScrapGround,
+            ));
+            hazards.push(HazardZone {
+                rect: Rect::new(x, FLOOR_Y + 26.0, w, 32.0),
+                kind: HazardKind::AcidVat,
+                damage: 20,
+            });
+        }
+        for x in [5330.0, 5880.0, 6380.0] {
+            platforms.push(Platform::solid(
+                x,
+                FLOOR_Y - 56.0,
+                64.0,
+                56.0,
+                PlatformStyle::CarPile,
+            ));
+        }
         hamster_mounts.push(HamsterMount::new(4520.0, FLOOR_Y, true));
         hamster_mounts.push(HamsterMount::new(6840.0, FLOOR_Y, false));
-        add_enemy(EnemyKind::LabMutant, 5020.0, FLOOR_Y - 40.0, 4760.0, 5400.0);
-        add_enemy(EnemyKind::Eyeball, 5600.0, FLOOR_Y - 90.0, 5200.0, 6100.0);
-        add_enemy(EnemyKind::LabMutant, 6280.0, FLOOR_Y - 40.0, 5950.0, 6720.0);
+        // (first of the row, how many)
+        for (row_x, count) in [
+            (4730.0, 3),
+            (5180.0, 2),
+            (5440.0, 2),
+            (5740.0, 2),
+            (5990.0, 2),
+            (6300.0, 1),
+            (6470.0, 1),
+        ] {
+            for i in 0..count {
+                let x = row_x + i as f32 * 58.0;
+                add_enemy(EnemyKind::LabMutant, x, FLOOR_Y - 40.0, x - 14.0, x + 14.0);
+            }
+        }
+        add_enemy(EnemyKind::Eyeball, 5075.0, FLOOR_Y - 175.0, 4960.0, 5190.0);
+        add_enemy(EnemyKind::Eyeball, 6200.0, FLOOR_Y - 185.0, 6080.0, 6320.0);
         pickups.push(Pickup::new(
-            Vec2::new(5480.0, FLOOR_Y - 34.0),
+            Vec2::new(5635.0, FLOOR_Y - 118.0),
             PickupKind::PlasmaCell,
             0.5,
         ));
         pickups.push(Pickup::new(
-            Vec2::new(6120.0, FLOOR_Y - 34.0),
+            Vec2::new(6200.0, FLOOR_Y - 118.0),
             PickupKind::ExtraLife,
             1.4,
         ));
@@ -171,6 +221,7 @@ impl LevelData {
             PlatformStyle::ScrapGround,
         ));
         tire_stacks.push(TireStack::new(7280.0, FLOOR_Y - 46.0, 56.0, 46.0));
+        checkpoints.push(Checkpoint::new(7070.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(8280.0, FLOOR_Y));
 
         // ZONE 5 (8450..9600): Boss Arena vs. Professor Chicken
@@ -209,7 +260,7 @@ impl LevelData {
         let initial_boss = ChuckBoss::new_professor_chicken(
             9320.0,
             boss_floor_y,
-            arena_min_x + 40.0,
+            arena_min_x + 10.0,
             arena_max_x - 20.0,
         );
 
@@ -231,6 +282,8 @@ impl LevelData {
             submarine_docks: Vec::new(),
             hamster_mounts,
             peter_spawn: None,
+            trumpets: Vec::new(),
+            pipes: Vec::new(),
             dark_zones: vec![(2250.0, 4250.0)],
             cow_catapult: CowCatapult::new(-2000.0, FLOOR_Y),
             enemies,

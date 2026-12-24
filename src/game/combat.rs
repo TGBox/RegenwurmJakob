@@ -1,6 +1,13 @@
 //! Combat: plasma shots, whip hits, projectiles and damage handling.
 
+use super::constants::{DEATH_SECS, DEATH_SKIP_SECS, IRIS_SECS};
+use super::entities::{Pickup, PickupKind};
 use super::*;
+
+/// How long spilled soup stays hot.
+const PUDDLE_SECS: f32 = 2.8;
+/// Every few defeated enemies leave something that repairs the suit.
+const KILLS_PER_DROP: u32 = 3;
 
 impl GameState {
     pub(super) fn try_fire_plasma(&mut self) {
@@ -88,7 +95,7 @@ impl GameState {
 
         let mut hit_enemy = None;
         for enemy in &mut self.level.enemies {
-            if enemy.alive && whip_box.intersects(enemy.bounds()) {
+            if enemy.alive && whip_box.intersects(enemy.hurtbox()) {
                 self.player.whip_hit_used = true;
                 let killed = enemy.damage(WHIP_DAMAGE);
                 hit_enemy = Some((enemy.center(), enemy.score_value, killed));
@@ -102,15 +109,18 @@ impl GameState {
 
         if self.boss.active
             && self.boss.phase != BossPhase::Defeated
-            && whip_box.intersects(self.boss.bounds())
+            && whip_box.intersects(self.boss.hurtbox())
         {
             self.player.whip_hit_used = true;
-            let defeated = self.boss.take_damage(WHIP_DAMAGE);
+            let defeated = self.boss.take_damage(WHIP_BOSS_DAMAGE);
             self.on_boss_damaged(defeated);
         }
     }
 
     pub(super) fn update_projectiles(&mut self, dt: f32) {
+        // Defeating a boss or losing a life clears projectiles, so both are applied after the loop.
+        let mut boss_hits = Vec::new();
+        let mut player_hits = Vec::new();
         let mut i = 0;
         while i < self.projectiles.len() {
             let mut p = self.projectiles[i].clone();
@@ -125,9 +135,17 @@ impl GameState {
             let p_rect = p.bounds();
 
             // World collision (except Shockwaves which skim the floor).
-            if p.alive && p.kind != ProjectileKind::Shockwave {
+            if p.alive && !matches!(p.kind, ProjectileKind::Shockwave | ProjectileKind::Puddle) {
                 for plat in &self.level.platforms {
                     if plat.kind == PlatformKind::Solid && p_rect.intersects(plat.rect) {
+                        if p.kind == ProjectileKind::SoupBomb && !p.from_player {
+                            p.kind = ProjectileKind::Puddle;
+                            p.vel = Vec2::zero();
+                            p.gravity_scale = 0.0;
+                            p.lifetime = PUDDLE_SECS;
+                            p.pos.y = plat.rect.y - p.radius;
+                            break;
+                        }
                         p.alive = false;
                         self.effects.spawn_burst(
                             p.pos,
@@ -163,7 +181,7 @@ impl GameState {
                 // Hit enemies.
                 if p.alive {
                     for enemy in &mut self.level.enemies {
-                        if enemy.alive && p_rect.intersects(enemy.bounds()) {
+                        if enemy.alive && p_rect.intersects(enemy.hurtbox()) {
                             let killed = enemy.damage(p.damage);
                             let center = enemy.center();
                             let pts = enemy.score_value;
@@ -178,28 +196,38 @@ impl GameState {
                 if p.alive
                     && self.boss.active
                     && self.boss.phase != BossPhase::Defeated
-                    && p_rect.intersects(self.boss.bounds())
+                    && p_rect.intersects(self.boss.hurtbox())
                 {
                     p.alive = false;
-                    let defeated = self.boss.take_damage(p.damage);
-                    self.on_boss_damaged(defeated);
+                    boss_hits.push(self.boss.take_damage(p.damage));
                 }
             } else if p.alive && !p.from_player && p_rect.intersects(self.player.hitbox()) {
                 p.alive = false;
                 let dir = if p.vel.x >= 0.0 { 1.0 } else { -1.0 };
-                self.damage_player(p.damage, dir);
+                player_hits.push((p.damage, dir));
             }
 
             self.projectiles[i] = p;
             i += 1;
         }
         self.projectiles.retain(|p| p.alive);
+        for defeated in boss_hits {
+            self.on_boss_damaged(defeated);
+        }
+        for (damage, dir) in player_hits {
+            self.damage_player(damage, dir);
+        }
     }
 
     pub(super) fn on_enemy_damaged(&mut self, center: Vec2, score_value: u32, killed: bool) {
         if killed {
             self.score += score_value;
             self.enemies_defeated += 1;
+            if self.enemies_defeated.is_multiple_of(KILLS_PER_DROP) {
+                self.level
+                    .pickups
+                    .push(Pickup::new(center, PickupKind::Atom, 0.0));
+            }
             self.effects.trigger_hit_stop(0.035);
             self.camera.add_trauma(0.2);
             self.effects.spawn_burst(
@@ -275,6 +303,7 @@ impl GameState {
                 240.0,
             );
             self.events.push(GameEvent::PlayerHurt);
+            self.boss_talk.gloat(&self.boss);
             true
         } else {
             false
@@ -285,10 +314,60 @@ impl GameState {
         if self.player.health > 0 {
             return;
         }
+        // Whoever falls together with the boss has still won.
+        if self.boss_arena_locked && self.boss.phase == BossPhase::Defeated {
+            self.player.health = 1;
+            return;
+        }
         self.events.push(GameEvent::PlayerDied);
         self.player.lives -= 1;
+        self.death_scene = Some(DEATH_SECS);
+        self.camera.add_trauma(0.5);
+        self.effects.spawn_burst(
+            self.player.center(),
+            14,
+            ParticleKind::Star,
+            [255, 235, 120],
+            (90.0, 260.0),
+            0.6,
+            320.0,
+        );
+    }
+
+    /// The world stands still while Jakob falls apart. Returns whether it does.
+    pub(super) fn run_death_scene(&mut self, dt: f32, input: &InputState) -> bool {
+        let Some(left) = self.death_scene else {
+            return false;
+        };
+        let mut after = left - dt;
+        if DEATH_SECS - left > DEATH_SKIP_SECS && (input.jump_pressed || input.shoot_pressed) {
+            after = after.min(IRIS_SECS);
+        }
+        self.death_scene = Some(after.max(0.0));
+        if after <= 0.0 {
+            self.go_on_after_death();
+        }
+        true
+    }
+
+    fn go_on_after_death(&mut self) {
         if self.player.lives > 0 {
-            self.player.respawn_at(self.current_checkpoint);
+            self.death_scene = None;
+            match self.last_air_station.filter(|_| self.player.in_submarine) {
+                Some(station) => {
+                    self.player
+                        .respawn_at(station - Vec2::new(13.0, PLAYER_HEIGHT * 0.5));
+                    self.player.in_submarine = true;
+                }
+                None => {
+                    self.player.respawn_at(self.current_checkpoint);
+                    self.level.ready_vehicles_after(self.current_checkpoint.x);
+                }
+            }
+            // Behind the closed iris, so it does not have to rush there.
+            let locked = self.camera.locked_bounds;
+            self.camera = GameCamera::new(self.player.center());
+            self.camera.locked_bounds = locked;
             self.projectiles.clear();
             // If player died in boss arena, reset boss to start of fight cleanly.
             if self.boss_arena_locked {

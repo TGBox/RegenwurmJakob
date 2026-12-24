@@ -2,10 +2,17 @@
 
 use macroquad::prelude::*;
 
-use crate::assets::atlas::SpriteKey;
+use super::bosses::{draw_boss_marching, draw_boss_result};
+use super::hero::{dizzy_frame, idle_frame, rotor_frame, FEET_ANCHOR};
+use super::overlays::{prompt_label, KeyPrompt};
+use super::world::{draw_special, CENTER, FEET};
+use crate::assets::sheets::{Pose, Sheet, Skin};
 use crate::assets::AssetManager;
-use crate::game::boss::{BossKind, BossPhase};
-use crate::game::constants::{UI_TITLE_SUBTITLE, VIRTUAL_HEIGHT};
+use crate::game::boss::{BossAction, BossKind, BossPhase};
+use crate::game::constants::{
+    DUEL_SIGN_SECS, ENTRANCE_BACK_SECS, ENTRANCE_ROAR_SECS, ENTRANCE_SECS, UI_TITLE_SUBTITLE,
+    VIRTUAL_HEIGHT,
+};
 use crate::game::level::StageId;
 use crate::game::{GameScreen, GameState};
 
@@ -51,7 +58,7 @@ pub fn draw_hud_and_screens(
         GameScreen::Title => draw_title_screen(state, assets, view_w),
         GameScreen::LevelSelect => draw_level_select_screen(state, assets, view_w),
         GameScreen::HighScores => draw_high_scores_screen(state, assets, view_w),
-        GameScreen::Controls => draw_controls_screen(assets, view_w),
+        GameScreen::Controls => draw_controls_screen(state, assets, view_w),
         GameScreen::Settings => draw_settings_screen(state, assets, view_w),
         GameScreen::GameOver => draw_game_over_screen(state, assets, view_w),
         GameScreen::LevelClear if state.current_stage == StageId::Garden => {
@@ -59,6 +66,13 @@ pub fn draw_hud_and_screens(
         }
         GameScreen::LevelClear => draw_level_clear_screen(state, assets, view_w),
         GameScreen::CampaignClear => draw_campaign_clear_screen(state, assets, view_w),
+    }
+
+    if matches!(
+        state.screen,
+        GameScreen::Playing | GameScreen::AndyAsteroids | GameScreen::SnotAProblem
+    ) {
+        draw_stage_sign(state, assets, view_w);
     }
 
     if let Some((msg, _)) = &state.toast_message {
@@ -93,20 +107,59 @@ pub fn draw_hud_and_screens(
     set_default_camera();
 }
 
+/// Sign that swings in with the name of the stage and leaves again.
+fn draw_stage_sign(state: &GameState, assets: &AssetManager, view_w: f32) {
+    // Resting place, hidden place and time on the screen. In the race the first obstacles come
+    // right at Jakob, so it stays at the lower edge there.
+    let (rest, hidden, shown_secs) = match state.screen {
+        GameScreen::AndyAsteroids => (258.0, VIRTUAL_HEIGHT + 12.0, 2.6),
+        GameScreen::SnotAProblem => (78.0, -90.0, DUEL_SIGN_SECS),
+        _ => (78.0, -90.0, 2.6),
+    };
+    let age = state.elapsed_time;
+    if age >= shown_secs {
+        return;
+    }
+    let (kind, name) = state
+        .current_stage
+        .title_de()
+        .split_once(": ")
+        .unwrap_or_default();
+    let y = rest + sign_away(age, shown_secs) * (hidden - rest);
+    draw_sign(assets, view_w, [kind, name, state.current_stage.motto()], y);
+}
+
+/// How far a sign is from its place (0 to 1) while it swings in and out.
+fn sign_away(age: f32, shown_secs: f32) -> f32 {
+    const SWING_SECS: f32 = 0.35;
+    let away = (1.0 - age / SWING_SECS)
+        .max((age - shown_secs) / SWING_SECS + 1.0)
+        .clamp(0.0, 1.0);
+    away * away
+}
+
+/// Board with a small line, a large name and a motto.
+fn draw_sign(assets: &AssetManager, view_w: f32, [kind, name, motto]: [&str; 3], y: f32) {
+    let font = &assets.font;
+    let text_w = font
+        .measure_width(name, 1.8)
+        .max(font.measure_width(motto, 0.9));
+    let w = (text_w + 44.0).min(view_w - 12.0);
+    draw_board(assets, Rect::new((view_w - w) * 0.5, y, w, 70.0));
+    let middle = view_w * 0.5;
+    let yellow = Color::from_rgba(255, 225, 95, 255);
+    let blue = Color::from_rgba(130, 230, 255, 255);
+    font.draw_centered_shadow(kind, middle, y + 10.0, 0.9, blue);
+    font.draw_centered_shadow(name, middle, y + 26.0, 1.8, yellow);
+    font.draw_centered_shadow(motto, middle, y + 52.0, 0.9, WHITE);
+}
+
 fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let compact = view_w < 560.0;
-    draw_rectangle(0.0, 0.0, view_w, 34.0, Color::from_rgba(12, 14, 24, 185));
-    draw_line(
-        0.0,
-        34.0,
-        view_w,
-        34.0,
-        1.5,
-        Color::from_rgba(78, 92, 128, 220),
-    );
+    draw_hud_shade(view_w);
 
-    assets.draw_sprite(SpriteKey::ExtraLife, 8.0, 5.0, 18.0, 20.0, false, WHITE);
+    draw_life_icon(assets, 17.0, 5.0 + 13.0);
     font.draw_text_shadow(
         &format!("x{}", state.player.lives),
         28.0,
@@ -133,36 +186,24 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         if compact { 0.95 } else { 1.15 },
         WHITE,
     );
-    draw_rectangle(
-        62.0,
-        18.0,
-        suit_bar_w,
-        8.0,
-        Color::from_rgba(32, 34, 48, 255),
-    );
-    let bar_fill = (hp.min(100) as f32 / 100.0) * (suit_bar_w - 2.0);
-    draw_rectangle(63.0, 19.0, bar_fill, 6.0, hp_color);
+    let suit = hp.min(100) as f32 / 100.0;
+    draw_meter(62.0, 18.0, suit_bar_w, 9.0, suit, hp_color);
     if hp > 100 {
-        let super_fill = ((hp - 100) as f32 / 100.0) * (suit_bar_w - 2.0);
-        draw_rectangle(
-            63.0,
-            19.0,
-            super_fill,
-            6.0,
-            Color::from_rgba(255, 125, 245, 230),
-        );
+        let extra = (hp - 100) as f32 / 100.0;
+        let pink = Color::from_rgba(255, 125, 245, 255);
+        draw_meter(62.0, 18.0, suit_bar_w * extra, 9.0, 1.0, pink);
     }
 
     let zone = state.current_zone();
     let stage_short = match state.current_stage {
-        StageId::NewJunkCity => "NEW JUNK CITY",
-        StageId::AndyAsteroids => "ANDY ASTEROIDS",
-        StageId::WhatTheHeck => "WHAT THE HECK?",
-        StageId::DownTheTubes => "DOWN THE TUBES",
-        StageId::SnotAProblem => "SNOT A PROBLEM",
-        StageId::LevelFive => "LABOR DES PROFESSORS",
-        StageId::ForPetesSake => "FOR PETE'S SAKE!",
-        StageId::Buttville => "BUTTVILLE",
+        StageId::NewJunkCity => "SCHROTTOPIA",
+        StageId::AndyAsteroids => "SCHUBKARREN-RALLYE",
+        StageId::WhatTheHeck => "AMT DES GRAUENS",
+        StageId::DownTheTubes => "ROHRBRUCH",
+        StageId::SnotAProblem => "SCHNODDER-DUELL",
+        StageId::LevelFive => "SUPPENLABOR",
+        StageId::ForPetesSake => "GASSI MIT KNÖDEL",
+        StageId::Buttville => "OHRWURMHAUSEN",
         StageId::CompostCellar => "KOMPOSTKELLER",
         StageId::Garden => "JAKOBS GARTEN",
     };
@@ -192,44 +233,30 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     );
     draw_speedrun_timer(state, assets, view_w);
 
+    // Both counters end at the right edge and grow to the left, up to PLASMA 1000 and MEGA 99.
     let plasma = state.player.plasma_ammo as i32;
-    let right_x = if compact {
-        view_w - 126.0
-    } else {
-        view_w - 154.0
-    };
-    let plasma_bar_w = if compact { 70.0 } else { 86.0 };
+    let bar_w = if compact { 70.0 } else { 86.0 };
+    let (plasma_size, mega_size) = if compact { (0.95, 0.95) } else { (1.1, 1.15) };
+    let plasma_text = format!("PLASMA {plasma:3}");
+    let mega_text = format!("MEGA {}", state.player.mega_ammo);
+    let mega_x = view_w - 6.0 - font.measure_width(&mega_text, mega_size);
+    let plasma_w = font.measure_width(&plasma_text, plasma_size);
+    let plasma_x = mega_x - 10.0 - plasma_w.max(bar_w);
     font.draw_text_shadow(
-        &format!("PLASMA {plasma:3}"),
-        right_x,
+        &plasma_text,
+        plasma_x,
         5.0,
-        if compact { 0.95 } else { 1.1 },
+        plasma_size,
         Color::from_rgba(95, 230, 255, 255),
     );
-    draw_rectangle(
-        right_x,
-        18.0,
-        plasma_bar_w,
-        7.0,
-        Color::from_rgba(28, 34, 46, 255),
-    );
-    let plasma_w = ((plasma.min(100) as f32) / 100.0) * (plasma_bar_w - 2.0);
-    draw_rectangle(
-        right_x + 1.0,
-        19.0,
-        plasma_w,
-        5.0,
-        Color::from_rgba(80, 225, 255, 255),
-    );
+    let charge = plasma.min(100) as f32 / 100.0;
+    let cyan = Color::from_rgba(80, 225, 255, 255);
+    draw_meter(plasma_x, 18.0, bar_w, 9.0, charge, cyan);
     font.draw_text_shadow(
-        &format!("MEGA {}", state.player.mega_ammo),
-        if compact {
-            view_w - 50.0
-        } else {
-            view_w - 60.0
-        },
+        &mega_text,
+        mega_x,
         10.0,
-        if compact { 0.95 } else { 1.15 },
+        mega_size,
         Color::from_rgba(255, 175, 65, 255),
     );
 
@@ -309,9 +336,9 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         let bar_y = if state.display.muted { 54.0 } else { 38.0 };
         let pct = (peter.pos.x / peter.house_x.max(1.0)).clamp(0.0, 1.0);
         let status_txt = if peter.monster_timer > 0.0 {
-            "PETER: MONSTER!"
+            "KNÖDEL: MONSTER!"
         } else {
-            "PETER PUPPY -> HÜTTE"
+            "KNÖDEL -> KOCHTOPF"
         };
         let status_col = if peter.monster_timer > 0.0 {
             Color::from_rgba(255, 95, 95, 255)
@@ -340,36 +367,39 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         let bw = 280.0;
         let bx = (view_w - bw) * 0.5;
         let by = VIRTUAL_HEIGHT - 30.0;
-        draw_rectangle(
-            bx - 4.0,
-            by - 14.0,
-            bw + 8.0,
-            28.0,
-            Color::from_rgba(14, 14, 22, 210),
-        );
-        let boss_title = match state.boss.kind {
-            BossKind::Chuck => "CHUCK — SCHROTTPLATZ-KÖNIG",
-            BossKind::EvilTheCat => "EVIL THE CAT — HÖLLENFÜRST",
-            BossKind::MechaFeline => "MECHA-KATZE & BOB DER GOLDFISCH",
-            BossKind::ProfessorChicken => "PROFESSOR CHICKEN — BIO-LABOR",
-            BossKind::QueenSlugForAButt => "QUEEN SLUG-FOR-A-BUTT — FINALE",
-            BossKind::TuberKing => "KÖNIG KNOLLGRIMM — HERR DES KOMPOSTS",
+        let (name, epithet) = state.boss.kind.title();
+        let left = match state.boss_entrance {
+            Some(left) => left,
+            None if state.boss.action == BossAction::Intro => ENTRANCE_SECS,
+            None => 0.0,
         };
-        font.draw_centered_shadow(
-            boss_title,
-            view_w * 0.5,
-            by - 11.0,
-            1.1,
-            Color::from_rgba(255, 110, 95, 255),
+        let age = ENTRANCE_SECS - left;
+        // The sign comes with the roar, in front of the soil and not of the boss.
+        let (sign_age, sign_secs) = (
+            age - ENTRANCE_ROAR_SECS + 0.35,
+            ENTRANCE_SECS - ENTRANCE_ROAR_SECS + 0.35,
         );
-        draw_rectangle(bx, by, bw, 10.0, Color::from_rgba(45, 22, 26, 255));
-        let fill = (state.boss.hp as f32 / state.boss.max_hp as f32) * (bw - 2.0);
+        if age < ENTRANCE_SECS && sign_age > 0.0 {
+            let y = 246.0 + sign_away(sign_age, sign_secs) * 130.0;
+            draw_sign(assets, view_w, ["BOSS", name, epithet], y);
+        } else if left <= 0.0 {
+            font.draw_centered_shadow(
+                &format!("{name} — {epithet}"),
+                view_w * 0.5,
+                by - 13.0,
+                1.1,
+                Color::from_rgba(255, 110, 95, 255),
+            );
+        }
         let boss_bar_col = match state.boss.phase {
             BossPhase::Phase1 => Color::from_rgba(130, 225, 85, 255),
             BossPhase::Phase2 => Color::from_rgba(255, 185, 45, 255),
             _ => Color::from_rgba(255, 65, 65, 255),
         };
-        draw_rectangle(bx + 1.0, by + 1.0, fill, 8.0, boss_bar_col);
+        // The bar fills up during the entrance.
+        let left = (state.boss.hp as f32 / state.boss.max_hp as f32)
+            .min(age / (ENTRANCE_SECS - ENTRANCE_BACK_SECS));
+        draw_meter(bx, by, bw, 13.0, left, boss_bar_col);
     }
 }
 
@@ -377,17 +407,9 @@ fn draw_snot_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let duel = &state.snot_duel;
     let compact = view_w < 560.0;
-    draw_rectangle(0.0, 0.0, view_w, 38.0, Color::from_rgba(14, 24, 16, 205));
-    draw_line(
-        0.0,
-        38.0,
-        view_w,
-        38.0,
-        1.5,
-        Color::from_rgba(115, 230, 95, 220),
-    );
+    draw_hud_shade(view_w);
 
-    assets.draw_sprite(SpriteKey::ExtraLife, 8.0, 7.0, 18.0, 20.0, false, WHITE);
+    draw_life_icon(assets, 17.0, 7.0 + 13.0);
     font.draw_text_shadow(
         &format!("x{}", state.player.lives),
         28.0,
@@ -399,27 +421,26 @@ fn draw_snot_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let bar_w = if compact { 90.0 } else { 115.0 };
     let jim_hp = duel.jim_cord_hp.clamp(0, 100);
     font.draw_text_shadow(
-        &format!("JIM SEIL {jim_hp}%"),
+        &format!("JAKOB SEIL {jim_hp}%"),
         62.0,
         6.0,
         0.95,
         Color::from_rgba(130, 240, 255, 255),
     );
-    draw_rectangle(62.0, 20.0, bar_w, 8.0, Color::from_rgba(28, 32, 42, 255));
-    draw_rectangle(
-        63.0,
-        21.0,
-        (jim_hp as f32 / 100.0) * (bar_w - 2.0),
-        6.0,
-        if jim_hp <= 30 {
-            Color::from_rgba(255, 80, 80, 255)
-        } else {
-            Color::from_rgba(95, 240, 130, 255)
-        },
-    );
+    let cord = if jim_hp <= 30 {
+        Color::from_rgba(255, 80, 80, 255)
+    } else {
+        Color::from_rgba(95, 240, 130, 255)
+    };
+    draw_meter(62.0, 20.0, bar_w, 8.0, jim_hp as f32 / 100.0, cord);
 
     font.draw_centered_shadow(
-        &format!("SNOT A PROBLEM — RUNDE {}/{}", duel.round, duel.max_rounds),
+        &format!(
+            "{}RUNDE {}/{}",
+            if compact { "" } else { "SCHNODDER-DUELL — " },
+            duel.round,
+            duel.max_rounds
+        ),
         view_w * 0.5,
         6.0,
         if compact { 0.95 } else { 1.1 },
@@ -436,26 +457,20 @@ fn draw_snot_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let mucus_hp = duel.mucus_cord_hp.clamp(0, 100);
     let rx = view_w - bar_w - 10.0;
     font.draw_text_shadow(
-        &format!("MAJOR MUCUS {mucus_hp}%"),
+        &format!("SEPP {mucus_hp}%"),
         rx,
         6.0,
         0.95,
         Color::from_rgba(175, 255, 95, 255),
     );
-    draw_rectangle(rx, 20.0, bar_w, 8.0, Color::from_rgba(28, 38, 24, 255));
-    draw_rectangle(
-        rx + 1.0,
-        21.0,
-        (mucus_hp as f32 / 100.0) * (bar_w - 2.0),
-        6.0,
-        Color::from_rgba(155, 240, 75, 255),
-    );
+    let slime = Color::from_rgba(155, 240, 75, 255);
+    draw_meter(rx, 20.0, bar_w, 8.0, mucus_hp as f32 / 100.0, slime);
 }
 
 fn draw_asteroids_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let race = &state.andy_race;
-    draw_rectangle(0.0, 0.0, view_w, 36.0, Color::from_rgba(12, 14, 28, 200));
+    draw_hud_shade(view_w);
 
     font.draw_text_shadow(
         &format!("SCHILD {}", race.shield_hp),
@@ -476,27 +491,28 @@ fn draw_asteroids_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let bar_w = if view_w < 560.0 { 170.0 } else { 240.0 };
     let bx = (view_w - bar_w) * 0.5;
     font.draw_centered_shadow(
-        "ANDY ASTEROIDS! — RENNEN",
+        "SCHUBKARREN-RALLYE",
         view_w * 0.5,
         4.0,
         0.95,
         Color::from_rgba(255, 220, 80, 255),
     );
-    draw_rectangle(bx, 19.0, bar_w, 9.0, Color::from_rgba(32, 34, 52, 255));
     let crow_p = (race.psycrow_distance / race.finish_distance).clamp(0.0, 1.0);
     let jim_p = (race.jim_distance / race.finish_distance).clamp(0.0, 1.0);
-    draw_circle(
-        bx + crow_p * bar_w,
-        23.5,
-        5.0,
-        Color::from_rgba(255, 90, 90, 255),
+    let track = Color::from_rgba(110, 250, 160, 255);
+    draw_meter(bx, 20.0, bar_w, 7.0, jim_p, track);
+    // Both racers sit on the track as little heads.
+    assets.sheets.draw(
+        Sheet::Special,
+        16,
+        vec2(bx + crow_p * bar_w, 23.0),
+        vec2(48.0, 48.0),
+        Pose {
+            scale: (0.25, 0.25),
+            ..Default::default()
+        },
     );
-    draw_circle(
-        bx + jim_p * bar_w,
-        23.5,
-        5.0,
-        Color::from_rgba(110, 250, 160, 255),
-    );
+    draw_life_icon(assets, bx + jim_p * bar_w, 24.0);
 
     let shown_score = if state.campaign_mode {
         state.campaign_score + race.score_gained
@@ -511,8 +527,26 @@ fn draw_asteroids_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         WHITE,
     );
 
+    for i in 0..6 {
+        let h = 26.0 - i as f32 * 4.0;
+        draw_rectangle(
+            0.0,
+            VIRTUAL_HEIGHT - h,
+            view_w,
+            h,
+            Color::new(0.05, 0.02, 0.08, 0.22),
+        );
+    }
     font.draw_centered_shadow(
-        "STEUERN: WASD/STICK • TURBO: LEERTASTE/A • PLASMA: X/J",
+        &if state.uses_gamepad {
+            format!(
+                "STEUERN: STICK • TURBO: {} • PLASMA: {}",
+                prompt_label(state, KeyPrompt::Jump),
+                prompt_label(state, KeyPrompt::Shoot)
+            )
+        } else {
+            "STEUERN: WASD/PFEILE • TURBO: LEERTASTE • PLASMA: X/J".to_owned()
+        },
         view_w * 0.5,
         VIRTUAL_HEIGHT - 16.0,
         0.85,
@@ -527,27 +561,34 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         0.0,
         view_w,
         VIRTUAL_HEIGHT,
-        Color::from_rgba(10, 12, 22, 180),
+        Color::from_rgba(14, 6, 24, 120),
     );
 
-    let bob = (state.sim_time * 3.0).sin() * 4.0;
-    assets.draw_sprite(
-        SpriteKey::JimIdle,
-        view_w * 0.5 - 22.0,
-        22.0 + bob,
-        44.0,
-        62.0,
-        false,
-        WHITE,
-    );
+    // Jakob poses next to the menu, twice as big as in the game.
+    let big = Pose {
+        scale: (2.0, 2.0),
+        ..Default::default()
+    };
+    let place = vec2(view_w * 0.5 - (view_w * 0.36).min(205.0), 318.0);
+    let frame = idle_frame(state.sim_time);
+    assets
+        .sheets
+        .draw(Sheet::Hero, frame, place, FEET_ANCHOR, big);
+    let gun = place + vec2(22.0, -84.0);
+    assets
+        .sheets
+        .draw(Sheet::HeroSpout, 1, gun, vec2(41.0, 41.0), big);
 
-    font.draw_centered_shadow(
-        "REGENWURM JAKOB",
-        view_w * 0.5,
-        92.0,
-        2.3,
-        Color::from_rgba(255, 220, 75, 255),
-    );
+    let bob = (state.sim_time * 2.0).sin() * 2.0;
+    let logo = Pose {
+        scale: (0.92, 0.92),
+        rotation: (state.sim_time * 1.3).sin() * 0.012,
+        ..Default::default()
+    };
+    let at = vec2(view_w * 0.5, 60.0 + bob);
+    assets
+        .sheets
+        .draw(Sheet::Logo, 0, at, vec2(210.0, 62.0), logo);
     font.draw_centered_shadow(
         UI_TITLE_SUBTITLE,
         view_w * 0.5,
@@ -556,8 +597,16 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         Color::from_rgba(130, 230, 255, 255),
     );
 
+    let saved = state.save_data.campaign;
+    let campaign = match saved {
+        Some(progress) if !state.campaign_from_start => {
+            format!("WEITER: {}", StageId::ALL[progress.stage].title_de())
+        }
+        Some(_) => "KAMPAGNE NEU BEGINNEN".to_owned(),
+        None => "KAMPAGNE STARTEN".to_owned(),
+    };
     let items = [
-        "KAMPAGNE STARTEN",
+        campaign.as_str(),
         "JAKOBS GARTEN",
         "LEVEL-AUSWAHL",
         "BESTENLISTE",
@@ -578,10 +627,11 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         } else {
             Color::from_rgba(220, 224, 240, 255)
         };
-        let text = if selected {
-            format!("> {label} <")
-        } else {
-            (*label).to_owned()
+        let text = match (selected, idx) {
+            // Arrows that point outwards: left and right change the choice.
+            (true, 0) if saved.is_some() => format!("< {label} >"),
+            (true, _) => format!("> {label} <"),
+            _ => (*label).to_owned(),
         };
         font.draw_centered_shadow(&text, view_w * 0.5, y, 1.25, color);
     }
@@ -598,13 +648,13 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         info_scale,
         Color::from_rgba(145, 235, 185, 255),
     );
-    let asset_info = if assets.external_sprites_loaded > 0 || assets.external_audio_loaded > 0 {
+    let asset_info = if assets.external_audio_loaded > 0 {
         format!(
-            "ASSETS: {} SPRITES • {} AUDIO GELADEN",
-            assets.external_sprites_loaded, assets.external_audio_loaded
+            "{} EIGENE AUDIODATEIEN GELADEN",
+            assets.external_audio_loaded
         )
     } else {
-        "MODUS: 16-BIT PROZEDURAL-GRAFIK & SYNTH-AUDIO (F5: RELOAD • F8: DEBUG)".to_owned()
+        "KLANG: EIGENE MUSIK DES SPIELS".to_owned()
     };
     font.draw_centered_shadow(
         &asset_info,
@@ -614,7 +664,7 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         Color::from_rgba(165, 175, 200, 255),
     );
     font.draw_centered_shadow(
-        "F11: VOLLBILD • F10: 4:3 • F9: CRT • F8: DEBUG • F5: RELOAD",
+        "F11: VOLLBILD • F10: 4:3 • F9: CRT • F8: DEBUG • F5: NEU LADEN",
         view_w * 0.5,
         334.0,
         info_scale,
@@ -628,88 +678,92 @@ const LEVEL_SELECT_ROWS: usize = 5;
 fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let compact = view_w < 560.0;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(10, 12, 24, 225),
-    );
+    let slab = Rect::new(14.0, 40.0, view_w - 28.0, 270.0);
+    draw_slab(assets, view_w, slab);
     font.draw_centered_shadow(
         "LEVEL-AUSWAHL",
         view_w * 0.5,
-        24.0,
+        12.0,
         if compact { 1.45 } else { 1.75 },
         Color::from_rgba(255, 220, 75, 255),
     );
 
-    let col_centers = [view_w * 0.26, view_w * 0.74];
+    let ink = Color::from_rgba(23, 13, 28, 255);
+    let column = slab.w * 0.5;
     for (idx, stage) in StageId::ALL.iter().enumerate() {
-        let col_idx = (idx / LEVEL_SELECT_ROWS).min(col_centers.len() - 1);
-        let row_idx = idx % LEVEL_SELECT_ROWS;
-        let cx = col_centers[col_idx];
-        let y = 62.0 + row_idx as f32 * 46.0;
+        let x = slab.x + 6.0 + (idx / LEVEL_SELECT_ROWS) as f32 * column;
+        let y = slab.y + 6.0 + (idx % LEVEL_SELECT_ROWS) as f32 * 52.0;
         let selected = state.menu_cursor == idx;
+        let done = state.save_data.completed_stages[idx];
+        if selected {
+            draw_choice(x - 3.0, y - 3.0, column - 6.0, 50.0, state.sim_time);
+        }
+        // Painted preview; stages that are not finished yet stay a little darker.
+        draw_rectangle(x - 1.5, y - 1.5, 99.0, 47.0, ink);
+        let light = if selected || done { 255 } else { 176 };
+        let picture = Pose {
+            tint: Color::from_rgba(light, light, light, 255),
+            ..Default::default()
+        };
+        assets
+            .sheets
+            .draw(Sheet::Cards, idx as u32, vec2(x, y), Vec2::ZERO, picture);
+        if done {
+            let star = Pose {
+                scale: (0.7, 0.7),
+                tint: Color::from_rgba(255, 214, 60, 255),
+                ..Default::default()
+            };
+            let at = vec2(x + 89.0, y + 7.0);
+            assets
+                .sheets
+                .draw(Sheet::Effects, 24, at, vec2(24.0, 24.0), star);
+        }
+
+        let (kind, name) = stage.title_de().split_once(": ").unwrap_or_default();
+        let tx = x + 104.0;
         let col = if selected {
-            Color::from_rgba(115, 255, 145, 255)
+            Color::from_rgba(150, 255, 165, 255)
         } else {
             WHITE
         };
-        let done_tag = if state.save_data.completed_stages[idx] {
-            "[GESCHAFFT]"
-        } else {
-            "[OFFEN]"
+        let name_scale = if compact { 0.72 } else { 0.95 };
+        let small = if compact { 0.62 } else { 0.78 };
+        let gold = Color::from_rgba(255, 196, 92, 255);
+        font.draw_text_shadow(kind, tx, y + 3.0, small, gold);
+        // Long names shrink to the width of their card.
+        let room = column - 116.0;
+        let fit = (room / font.measure_width(name, 1.0)).min(name_scale);
+        font.draw_text_shadow(name, tx, y + 16.0, fit, col);
+        let record = match state.save_data.best_stage_times[idx] {
+            Some(t) => format!(
+                "{:06}  {:02}:{:02}",
+                state.save_data.best_stage_scores[idx],
+                (t as u32) / 60,
+                (t as u32) % 60
+            ),
+            None if done => "GESCHAFFT".to_owned(),
+            None => "NOCH OFFEN".to_owned(),
         };
-        let title = if selected {
-            format!("> {} <", stage.title_de())
-        } else {
-            stage.title_de().to_owned()
-        };
-        font.draw_centered_shadow(&title, cx, y, if compact { 0.72 } else { 0.88 }, col);
-
-        let best_score = state.save_data.best_stage_scores[idx];
-        let best_time = match state.save_data.best_stage_times[idx] {
-            Some(t) => format!("{:02}:{:02}", (t as u32) / 60, (t as u32) % 60),
-            None => "--:--".to_owned(),
-        };
-        font.draw_centered_shadow(
-            &format!("{done_tag} {best_score:06} ({best_time})"),
-            cx,
-            y + 16.0,
-            if compact { 0.65 } else { 0.78 },
-            Color::from_rgba(170, 200, 235, 255),
-        );
+        let faint = Color::from_rgba(176, 188, 224, 255);
+        font.draw_text_shadow(&record, tx, y + 32.0, small, faint);
     }
 
     let back_selected = state.menu_cursor == StageId::ALL.len();
-    let back_text = if back_selected {
-        "> ZURÜCK <"
+    let (back_text, col) = if back_selected {
+        ("> ZURÜCK <", Color::from_rgba(115, 255, 145, 255))
     } else {
-        "ZURÜCK"
+        ("ZURÜCK", WHITE)
     };
-    font.draw_centered_shadow(
-        back_text,
-        view_w * 0.5,
-        304.0,
-        1.35,
-        if back_selected {
-            Color::from_rgba(115, 255, 145, 255)
-        } else {
-            WHITE
-        },
-    );
+    font.draw_centered_shadow(back_text, view_w * 0.5, 328.0, 1.35, col);
 }
 
 fn draw_settings_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let s = &state.save_data.settings;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(10, 12, 24, 230),
-    );
+    let slab_w = (view_w - 40.0).min(520.0);
+    let slab = Rect::new((view_w - slab_w) * 0.5, 76.0, slab_w, 212.0);
+    draw_slab(assets, view_w, slab);
     font.draw_centered_shadow(
         "EINSTELLUNGEN",
         view_w * 0.5,
@@ -719,17 +773,21 @@ fn draw_settings_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     );
 
     let rows = [
-        format!("SCHWIERIGKEIT:  < {} >", s.difficulty.title_de()),
-        format!("SFX-LAUTSTÄRKE: < {}% >", s.sfx_volume),
-        format!("BGM-LAUTSTÄRKE: < {}% >", s.bgm_volume),
-        format!("STEUERUNG:      < {} >", s.control_scheme.title_de()),
-        "ASSETS NEU LADEN (F5)".to_owned(),
+        format!("SCHWIERIGKEIT: < {} >", s.difficulty.title_de()),
+        format!("GERÄUSCHE: < {}% >", s.sfx_volume),
+        format!("MUSIK: < {}% >", s.bgm_volume),
+        format!("STEUERUNG: < {} >", s.control_scheme.title_de()),
+        format!("VIBRATION: < {} >", if s.rumble { "AN" } else { "AUS" }),
+        "KLÄNGE NEU LADEN (F5)".to_owned(),
         "ZURÜCK".to_owned(),
     ];
     let scale = if view_w < 560.0 { 0.88 } else { 1.1 };
     for (idx, line) in rows.iter().enumerate() {
-        let y = 92.0 + idx as f32 * 32.0;
+        let y = 90.0 + idx as f32 * 28.0;
         let selected = state.menu_cursor == idx;
+        if selected {
+            draw_choice(slab.x + 6.0, y - 8.0, slab.w - 12.0, 26.0, state.sim_time);
+        }
         let col = if selected {
             Color::from_rgba(115, 255, 145, 255)
         } else {
@@ -744,7 +802,15 @@ fn draw_settings_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     }
 
     font.draw_centered_shadow(
-        "LINKS/RECHTS: ÄNDERN • ENTER: BESTÄTIGEN • ESC: ZURÜCK",
+        &if state.uses_gamepad {
+            format!(
+                "LINKS/RECHTS: ÄNDERN • {}: BESTÄTIGEN • {}: ZURÜCK",
+                prompt_label(state, KeyPrompt::Jump),
+                prompt_label(state, KeyPrompt::Head)
+            )
+        } else {
+            "LINKS/RECHTS: ÄNDERN • ENTER: BESTÄTIGEN • ESC: ZURÜCK".to_owned()
+        },
         view_w * 0.5,
         312.0,
         if view_w < 560.0 { 0.75 } else { 0.92 },
@@ -755,13 +821,7 @@ fn draw_settings_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
 fn draw_high_scores_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let compact = view_w < 560.0;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(10, 14, 24, 225),
-    );
+    draw_slab(assets, view_w, Rect::new(20.0, 76.0, view_w - 40.0, 212.0));
     font.draw_centered_shadow(
         "BESTENLISTE — TOP 5",
         view_w * 0.5,
@@ -782,18 +842,22 @@ fn draw_high_scores_screen(state: &GameState, assets: &AssetManager, view_w: f32
         for (i, entry) in state.save_data.high_scores.iter().enumerate() {
             let y = 94.0 + i as f32 * 34.0;
             let stage_name = match entry.stage_index {
-                0 => "NEW JUNK CITY",
-                1 => "ANDY ASTEROIDS",
-                2 => "WHAT THE HECK?",
-                3 => "DOWN THE TUBES",
-                4 => "SNOT A PROBLEM",
-                5 => "LEVEL 5: LABOR",
-                6 => "FOR PETE'S SAKE!",
-                _ => "BUTTVILLE",
+                0 => "SCHROTTOPIA",
+                1 => "SCHUBKARREN-RALLYE",
+                2 => "AMT DES GRAUENS",
+                3 => "ROHRBRUCH",
+                4 => "SCHNODDER-DUELL",
+                5 => "SUPPENLABOR",
+                6 => "GASSI MIT KNÖDEL",
+                _ => "OHRWURMHAUSEN",
             };
             let mins = (entry.elapsed_secs as u32) / 60;
             let secs = (entry.elapsed_secs as u32) % 60;
-            let cow = if entry.cow_launched { " • KUH!" } else { "" };
+            let cow = if entry.cow_launched {
+                " • ZWERG!"
+            } else {
+                ""
+            };
             let line = format!(
                 "{}. {:06} PUNKTE  •  {}  •  {:02}:{:02}{}",
                 i + 1,
@@ -818,7 +882,7 @@ fn draw_high_scores_screen(state: &GameState, assets: &AssetManager, view_w: f32
     }
 
     font.draw_centered_shadow(
-        "ENTER oder ESC DRÜCKEN FÜR ZURÜCK",
+        &back_hint(state),
         view_w * 0.5,
         318.0,
         1.2,
@@ -826,25 +890,20 @@ fn draw_high_scores_screen(state: &GameState, assets: &AssetManager, view_w: f32
     );
 }
 
-fn draw_controls_screen(assets: &AssetManager, view_w: f32) {
+fn draw_controls_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let compact = view_w < 560.0;
     let row_scale = if compact { 0.82 } else { 1.05 };
-    let left_x = if compact { 12.0 } else { 36.0 };
+    let left_x = if compact { 18.0 } else { 36.0 };
     let right_x = if compact {
         view_w * 0.52
     } else {
         view_w * 0.50
     };
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(10, 12, 22, 225),
-    );
+    let slab = Rect::new(left_x - 6.0, 54.0, view_w - 2.0 * left_x + 12.0, 238.0);
+    draw_slab(assets, view_w, slab);
     font.draw_centered_shadow(
-        "STEUERUNG (TASTATUR & GAMEPAD)",
+        "STEUERUNG",
         view_w * 0.5,
         24.0,
         if compact { 1.45 } else { 1.75 },
@@ -852,12 +911,12 @@ fn draw_controls_screen(assets: &AssetManager, view_w: f32) {
     );
 
     let rows = [
-        ("BEWEGEN / ZIELEN / SEIL", "WASD / PFEILE • STICK / D-PAD"),
+        ("LAUFEN / ZIELEN", "WASD / PFEILE • STICK / D-PAD"),
         ("DUCKEN / DURCHFALLEN", "S / RUNTER • STICK RUNTER"),
-        ("SPRINGEN / HELI / TURBO", "SPACE/Z/Y/K • PAD SOUTH (A)"),
-        ("PLASMA-BLASTER", "X / J / STRG • PAD WEST (X) / RT"),
-        ("MEGA-PLASMA", "U / V / SHIFT • PAD NORTH (Y) / RB"),
-        ("PEITSCHE / HAKEN-SCHWUNG", "E / C / L • PAD EAST (B)"),
+        ("SPRINGEN / HELI / TURBO", "LEERTASTE/Z/Y/K • PAD A"),
+        ("PLASMA", "X / J / STRG • PAD X / RT"),
+        ("MEGA-PLASMA", "U / V / SHIFT • PAD Y / RB"),
+        ("KOPFSTOSS / HAKEN", "E / C / L • PAD B"),
         ("PAUSE / NEUSTART", "ESC / P / R • START / SELECT"),
         (
             "VOLLBILD / 4:3 / CRT / DEBUG",
@@ -865,7 +924,11 @@ fn draw_controls_screen(assets: &AssetManager, view_w: f32) {
         ),
     ];
     for (i, (action, keys)) in rows.iter().enumerate() {
-        let y = 70.0 + i as f32 * 27.0;
+        let y = 68.0 + i as f32 * 28.0;
+        if i % 2 == 0 {
+            let stripe = Color::new(1.0, 1.0, 1.0, 0.05);
+            draw_rectangle(slab.x, y - 10.0, slab.w, 28.0, stripe);
+        }
         font.draw_text_shadow(
             action,
             left_x,
@@ -877,7 +940,7 @@ fn draw_controls_screen(assets: &AssetManager, view_w: f32) {
     }
 
     font.draw_centered_shadow(
-        "ENTER oder ESC DRÜCKEN FÜR ZURÜCK",
+        &back_hint(state),
         view_w * 0.5,
         322.0,
         1.25,
@@ -887,28 +950,8 @@ fn draw_controls_screen(assets: &AssetManager, view_w: f32) {
 
 fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(8, 10, 18, 180),
-    );
-    draw_rectangle(
-        view_w * 0.5 - 165.0,
-        66.0,
-        330.0,
-        232.0,
-        Color::from_rgba(24, 28, 44, 240),
-    );
-    draw_rectangle_lines(
-        view_w * 0.5 - 165.0,
-        66.0,
-        330.0,
-        232.0,
-        2.0,
-        Color::from_rgba(110, 180, 255, 255),
-    );
+    let slab = Rect::new(view_w * 0.5 - 165.0, 66.0, 330.0, 232.0);
+    draw_slab(assets, view_w, slab);
 
     font.draw_centered_shadow(
         "PAUSE",
@@ -940,6 +983,9 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
     for (idx, label) in items.iter().enumerate() {
         let y = 122.0 + idx as f32 * 25.0;
         let selected = state.menu_cursor == idx;
+        if selected {
+            draw_choice(slab.x + 10.0, y - 6.0, slab.w - 20.0, 23.0, state.sim_time);
+        }
         let color = if selected {
             Color::from_rgba(115, 255, 145, 255)
         } else {
@@ -956,13 +1002,12 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
 
 fn draw_game_over_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(18, 6, 10, 225),
-    );
+    let slab = Rect::new(view_w * 0.5 - 180.0, 50.0, 360.0, 220.0);
+    draw_slab(assets, view_w, slab);
+    let frame = dizzy_frame(state.sim_time);
+    draw_big_jakob(assets, frame, vec2(slab.x + 6.0, 338.0));
+    let boss_x = (slab.right() + 36.0).min(view_w - 70.0);
+    draw_boss_result(state, assets, vec2(boss_x, 338.0));
     font.draw_centered_shadow(
         "SPIEL VORBEI",
         view_w * 0.5,
@@ -971,14 +1016,17 @@ fn draw_game_over_screen(state: &GameState, assets: &AssetManager, view_w: f32) 
         Color::from_rgba(255, 85, 85, 255),
     );
     font.draw_centered_shadow(
-        &format!(
-            "{}  •  PUNKTE: {:06}",
-            state.current_stage.title_de(),
-            state.score
-        ),
+        state.current_stage.title_de(),
         view_w * 0.5,
-        132.0,
+        120.0,
         1.1,
+        Color::from_rgba(255, 225, 95, 255),
+    );
+    font.draw_centered_shadow(
+        &format!("PUNKTE: {:06}", state.score),
+        view_w * 0.5,
+        146.0,
+        1.25,
         WHITE,
     );
 
@@ -1001,15 +1049,16 @@ fn draw_game_over_screen(state: &GameState, assets: &AssetManager, view_w: f32) 
 
 fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(10, 18, 28, 225),
-    );
+    let slab = Rect::new(20.0, 30.0, view_w - 40.0, 276.0);
+    draw_slab(assets, view_w, slab);
+    // The helicopter leaves spin with joy.
+    let hop = (state.sim_time * 5.0).sin().abs() * 14.0;
+    let feet = vec2(slab.x + slab.w * 0.13, 300.0 - hop);
+    draw_big_jakob(assets, rotor_frame(state.sim_time), feet);
+    let floor = vec2(slab.right() - slab.w * 0.13, 298.0);
+    draw_boss_result(state, assets, floor);
     font.draw_centered_shadow(
-        "GROOVY! LEVEL GESCHAFFT!",
+        "WURMIG GUT! LEVEL GESCHAFFT!",
         view_w * 0.5,
         44.0,
         1.9,
@@ -1017,20 +1066,20 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
     );
 
     let subtitle = match state.current_stage {
-        StageId::NewJunkCity => "NEW JUNK CITY ABGESCHLOSSEN — CHUCK BESIEGT!",
+        StageId::NewJunkCity => "SCHROTTOPIA ÜBERLEBT — SCHLEUDER-HORST IST AUSGESCHLEUDERT!",
         StageId::AndyAsteroids => {
             if state.andy_race.player_won {
-                "PSY-CROW BESIEGT! (+1 EXTRALEBEN & +2000 PUNKTE)"
+                "TURBO-TOASTER ABGEHÄNGT! (+1 EXTRALEBEN & +2000 PUNKTE)"
             } else {
                 "TUNNELRENNEN BEENDET — AUF ZU LEVEL 2!"
             }
         }
-        StageId::WhatTheHeck => "WHAT THE HECK? ABGESCHLOSSEN — EVIL THE CAT BESIEGT!",
-        StageId::DownTheTubes => "DOWN THE TUBES ABGESCHLOSSEN — MECHA-KATZE BESIEGT!",
-        StageId::SnotAProblem => "SNOT A PROBLEM ABGESCHLOSSEN — MAJOR MUCUS BESIEGT!",
-        StageId::LevelFive => "LABOR DES PROFESSORS — PROFESSOR CHICKEN BESIEGT!",
-        StageId::ForPetesSake => "FOR PETE'S SAKE! — PETER PUPPY SICHER NACH HAUSE!",
-        StageId::Buttville => "BUTTVILLE — QUEEN SLUG-FOR-A-BUTT BESIEGT!",
+        StageId::WhatTheHeck => "FEIERABEND IM AMT — OBERAMTSRAT LOCHER IST ABGEHEFTET!",
+        StageId::DownTheTubes => "ROHRBRUCH GEFLICKT — ADMIRAL QUIETSCH IST UNTERGEGANGEN!",
+        StageId::SnotAProblem => "GESUNDHEIT! — SCHNODDER-SEPP IST WEGGEWISCHT!",
+        StageId::LevelFive => "SUPPE AUSGELÖFFELT — PROFESSOR SUPPENHIRN IST GAR!",
+        StageId::ForPetesSake => "GASSI GESCHAFFT — KNÖDEL IST SICHER IM TOPF!",
+        StageId::Buttville => "OHRWURMHAUSEN — KÖNIGIN OHRENSCHMALZ IST GESCHMOLZEN!",
         StageId::CompostCellar => "KOMPOSTKELLER — KÖNIG KNOLLGRIMM IST MUS!",
         StageId::Garden => "ALLE RÄUME IN JAKOBS GARTEN GESCHAFFT!",
     };
@@ -1046,8 +1095,8 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
     let secs = (state.elapsed_time as u32) % 60;
     let stats = [
         format!("LEVEL-PUNKTE: {:06}", state.score),
-        format!("ZEIT:         {:02}:{:02}", mins, secs),
-        format!("GEGNER:       {}", state.enemies_defeated),
+        format!("ZEIT: {:02}:{:02}", mins, secs),
+        format!("GEGNER: {}", state.enemies_defeated),
     ];
     for (i, line) in stats.iter().enumerate() {
         font.draw_centered_shadow(line, view_w * 0.5, 128.0 + i as f32 * 24.0, 1.25, WHITE);
@@ -1086,41 +1135,43 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
 
 fn draw_campaign_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
-    draw_rectangle(
-        0.0,
-        0.0,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(16, 14, 30, 230),
-    );
+    let narrow = view_w < 560.0;
+    let slab = Rect::new(20.0, 38.0, view_w - 40.0, 262.0);
+    draw_slab(assets, view_w, slab);
+    draw_confetti(assets, state.sim_time, view_w);
+    let hop = (state.sim_time * 5.0).sin().abs() * 14.0;
+    let feet = vec2(slab.x + slab.w * 0.11, 294.0 - hop);
+    draw_big_jakob(assets, rotor_frame(state.sim_time), feet);
     font.draw_centered_shadow(
-        "GROOVY! KAMPAGNE GESCHAFFT!",
+        "WURMIG GUT! KAMPAGNE GESCHAFFT!",
         view_w * 0.5,
         52.0,
-        1.8,
+        if narrow { 1.5 } else { 1.8 },
         Color::from_rgba(115, 255, 145, 255),
     );
     font.draw_centered_shadow(
-        "ALLE 8 LEVEL & QUEEN SLUG-FOR-A-BUTT BESIEGT!",
+        "ALLE 8 LEVEL & KÖNIGIN OHRENSCHMALZ BESIEGT!",
         view_w * 0.5,
         88.0,
-        if view_w < 560.0 { 0.92 } else { 1.15 },
+        if narrow { 0.92 } else { 1.15 },
         Color::from_rgba(255, 225, 95, 255),
     );
-    assets.draw_sprite(
-        SpriteKey::PrincessWhatsHerName,
-        view_w * 0.5 - 19.0,
-        106.0,
-        38.0,
-        48.0,
-        false,
-        WHITE,
+    draw_special(
+        assets,
+        24 + (state.sim_time * 5.0) as u32 % 2,
+        vec2(view_w * 0.5, 131.0),
+        CENTER,
+        Pose {
+            scale: (0.7, 0.7),
+            rotation: (state.sim_time * 2.2).sin() * 0.12,
+            ..Default::default()
+        },
     );
     font.draw_centered_shadow(
-        "PRINZESSIN WHAT'S-HER-NAME GERETTET! (MUUUH!)",
-        view_w * 0.5,
-        158.0,
-        1.05,
+        "DAS HEILIGE KÄSEBRÖTCHEN IST GERETTET!",
+        view_w * if narrow { 0.57 } else { 0.5 },
+        166.0,
+        if narrow { 0.9 } else { 1.05 },
         Color::from_rgba(255, 165, 220, 255),
     );
     font.draw_centered_shadow(
@@ -1153,6 +1204,68 @@ fn draw_campaign_clear_screen(state: &GameState, assets: &AssetManager, view_w: 
         };
         font.draw_centered_shadow(&text, view_w * 0.5, y, 1.5, col);
     }
+    draw_parade(state, assets, view_w);
+}
+
+/// Everybody Jakob has beaten marches past below.
+fn draw_parade(state: &GameState, assets: &AssetManager, view_w: f32) {
+    const GAP: f32 = 96.0;
+    const BOSSES: [BossKind; 6] = [
+        BossKind::Chuck,
+        BossKind::EvilTheCat,
+        BossKind::MechaFeline,
+        BossKind::ProfessorChicken,
+        BossKind::QueenSlugForAButt,
+        BossKind::TuberKing,
+    ];
+    let time = state.sim_time;
+    // Bosses, Sepp and the dumpling; the row starts again when the last one has left.
+    let length = (BOSSES.len() + 2) as f32 * GAP;
+    let round = length.max(view_w + GAP);
+    let place = |i: usize| {
+        let x = view_w + 60.0 + i as f32 * GAP - time * 42.0;
+        vec2((x + GAP).rem_euclid(round) - GAP * 0.5, 354.0)
+    };
+    for (i, &kind) in BOSSES.iter().enumerate() {
+        draw_boss_marching(assets, kind, place(i), time + i as f32 * 0.31, 0.46, WHITE);
+    }
+    let sepp = Pose {
+        scale: (0.6, 0.6),
+        ..Default::default()
+    };
+    let step = (time * 9.0) as u32;
+    assets
+        .sheets
+        .draw(Sheet::Sepp, step % 8, place(6), vec2(54.0, 104.0), sepp);
+    let dumpling = Pose {
+        flip: true,
+        scale: (0.9, 0.9),
+        ..Default::default()
+    };
+    draw_special(assets, 6 + step % 4, place(7), FEET, dumpling);
+}
+
+/// Paper discs that tumble down behind the text.
+fn draw_confetti(assets: &AssetManager, time: f32, view_w: f32) {
+    for i in 0..26 {
+        let seed = i as f32 * 47.3;
+        let column = (i * 11 % 26) as f32 / 26.0 * view_w;
+        let x = column + (time * 1.3 + seed).sin() * 24.0;
+        let y = (seed * 7.9 + time * (34.0 + seed.rem_euclid(22.0))).rem_euclid(390.0) - 20.0;
+        let pose = Pose {
+            scale: (0.55, 0.55),
+            tint: [
+                Color::from_rgba(255, 170, 205, 235),
+                Color::from_rgba(150, 235, 255, 235),
+                Color::from_rgba(255, 228, 120, 235),
+            ][i % 3],
+            ..Default::default()
+        };
+        let frame = (time * 9.0 + seed) as u32 % 4;
+        assets
+            .sheets
+            .draw(Sheet::BossShots, frame, vec2(x, y), vec2(32.0, 16.0), pose);
+    }
 }
 
 fn draw_debug_inspector(state: &GameState, assets: &AssetManager, _view_w: f32) {
@@ -1173,10 +1286,7 @@ fn draw_debug_inspector(state: &GameState, assets: &AssetManager, _view_w: f32) 
             "POS: ({:.1}, {:.1}) VEL: ({:.0}, {:.0})",
             state.player.pos.x, state.player.pos.y, state.player.vel.x, state.player.vel.y
         ),
-        format!(
-            "ASSETS: {} EXT-SPRITES | {} EXT-AUDIO",
-            assets.external_sprites_loaded, assets.external_audio_loaded
-        ),
+        format!("ASSETS: {} EXT-AUDIO", assets.external_audio_loaded),
         format!("PAD: {}", state.gamepad_name.as_deref().unwrap_or("KEINS")),
     ];
     for (i, line) in lines.iter().enumerate() {
@@ -1212,14 +1322,14 @@ fn format_run_time(secs: f32) -> String {
 /// Small timer below the HUD bar: current run time and the ghost's best time.
 fn draw_speedrun_timer(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
-    let x = view_w - 118.0;
-    font.draw_text_shadow(
-        &format!("ZEIT {}", format_run_time(state.elapsed_time)),
-        x,
-        40.0,
-        0.9,
-        Color::from_rgba(230, 235, 255, 230),
-    );
+    // The dark plate keeps it readable in front of moon, duck and dumpling.
+    let clock = format!("ZEIT {}", format_run_time(state.elapsed_time));
+    let lines = 1.0 + f32::from(state.ghost_playback.is_some());
+    let w = font.measure_width("GEIST 00:00.00", 0.9).max(100.0);
+    let x = view_w - 10.0 - w;
+    let plate = Color::from_rgba(12, 6, 20, 150);
+    draw_rectangle(x - 5.0, 36.0, w + 9.0, 3.0 + lines * 12.0, plate);
+    font.draw_text_shadow(&clock, x, 40.0, 0.9, Color::from_rgba(230, 235, 255, 230));
     if let Some(ghost) = &state.ghost_playback {
         let ahead = state.elapsed_time <= ghost.run_time;
         let col = if ahead {
@@ -1239,5 +1349,135 @@ fn draw_speedrun_timer(state: &GameState, assets: &AssetManager, view_w: f32) {
             0.9,
             col,
         );
+    }
+}
+
+/// Darkened level with a stone slab in front, the stage of every menu.
+fn draw_slab(assets: &AssetManager, view_w: f32, r: Rect) {
+    let night = Color::from_rgba(14, 6, 24, 150);
+    draw_rectangle(0.0, 0.0, view_w, VIRTUAL_HEIGHT, night);
+    draw_board(assets, r);
+}
+
+/// The slab alone, without darkening what is behind it.
+fn draw_board(assets: &AssetManager, r: Rect) {
+    let ink = Color::from_rgba(23, 13, 28, 255);
+    let frame = |grow: f32, color: Color| {
+        let size = (r.w + grow * 2.0, r.h + grow * 2.0);
+        draw_rectangle(r.x - grow, r.y - grow, size.0, size.1, color);
+    };
+    draw_rectangle(
+        r.x - 2.0,
+        r.y + 2.0,
+        r.w + 10.0,
+        r.h + 8.0,
+        Color::new(0.0, 0.0, 0.0, 0.4),
+    );
+    frame(6.0, ink);
+    // Bevelled copper frame, lit from the upper left.
+    frame(4.5, Color::from_rgba(120, 58, 38, 255));
+    draw_rectangle(
+        r.x - 4.5,
+        r.y - 4.5,
+        r.w + 9.0,
+        2.0,
+        Color::from_rgba(250, 178, 104, 255),
+    );
+    draw_rectangle(
+        r.x - 4.5,
+        r.y - 4.5,
+        2.0,
+        r.h + 9.0,
+        Color::from_rgba(226, 138, 74, 255),
+    );
+    frame(1.5, ink);
+    let stone = Color::from_rgba(92, 74, 112, 255);
+    assets.sheets.fill(Sheet::Deep(Skin::Schrott), 0, r, stone);
+    draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(20, 10, 34, 110));
+    for (x, y) in [
+        (r.x - 2.0, r.y - 2.0),
+        (r.right() + 2.0, r.y - 2.0),
+        (r.x - 2.0, r.bottom() + 2.0),
+        (r.right() + 2.0, r.bottom() + 2.0),
+    ] {
+        draw_circle(x, y, 6.0, ink);
+        draw_circle(x, y, 4.6, Color::from_rgba(198, 112, 60, 255));
+        draw_circle(x - 1.2, y - 1.4, 1.8, Color::from_rgba(255, 220, 160, 255));
+    }
+}
+
+/// Glowing bar behind the chosen menu line.
+fn draw_choice(x: f32, y: f32, w: f32, h: f32, time: f32) {
+    let pulse = 0.30 + (time * 4.0).sin() * 0.08;
+    draw_rectangle(x, y, w, h, Color::new(0.35, 0.95, 0.45, pulse));
+    draw_rectangle(x, y, w, 1.0, Color::new(0.85, 1.0, 0.70, 0.8));
+    draw_rectangle(x, y + h - 1.0, w, 1.0, Color::new(0.10, 0.40, 0.20, 0.8));
+}
+
+/// Jakob on the end screens, twice his size in the game.
+fn draw_big_jakob(assets: &AssetManager, frame: u32, feet: Vec2) {
+    let pose = Pose {
+        scale: (2.0, 2.0),
+        ..Default::default()
+    };
+    assets
+        .sheets
+        .draw(Sheet::Hero, frame, feet, FEET_ANCHOR, pose);
+}
+
+/// Dark fade behind the status line instead of a hard panel.
+fn draw_hud_shade(view_w: f32) {
+    for i in 0..23 {
+        let alpha = 200.0 * (1.0 - i as f32 / 23.0);
+        let row = Color::from_rgba(12, 6, 20, alpha as u8);
+        draw_rectangle(0.0, i as f32 * 2.0, view_w, 2.0, row);
+    }
+}
+
+/// Glass tube with a glossy filling.
+fn draw_meter(x: f32, y: f32, w: f32, h: f32, fraction: f32, fill: Color) {
+    let ink = Color::from_rgba(23, 13, 28, 255);
+    let shaded = |k: f32| Color::new(fill.r * k, fill.g * k, fill.b * k, 1.0);
+    draw_rectangle(x - 1.5, y - 1.5, w + 3.0, h + 3.0, ink);
+    draw_rectangle(
+        x - 0.5,
+        y - 0.5,
+        w + 1.0,
+        h + 1.0,
+        Color::from_rgba(120, 112, 140, 255),
+    );
+    draw_rectangle(x, y, w, h, Color::from_rgba(38, 24, 46, 255));
+    let filled = w * fraction.clamp(0.0, 1.0);
+    draw_rectangle(x, y, filled, h, shaded(0.62));
+    draw_rectangle(x, y, filled, h * 0.62, fill);
+    draw_rectangle(
+        x,
+        y + 1.0,
+        filled,
+        h * 0.22,
+        Color::from_rgba(255, 255, 255, 150),
+    );
+    let mut mark = 10.0;
+    while mark < w - 2.0 {
+        draw_rectangle(x + mark, y, 1.0, h, Color::from_rgba(23, 13, 28, 110));
+        mark += 10.0;
+    }
+}
+
+fn draw_life_icon(assets: &AssetManager, x: f32, y: f32) {
+    let pose = Pose {
+        scale: (0.55, 0.55),
+        ..Default::default()
+    };
+    assets
+        .sheets
+        .draw(Sheet::HeroHead, 1, vec2(x, y), vec2(26.0, 24.0), pose);
+}
+
+fn back_hint(state: &GameState) -> String {
+    if state.uses_gamepad {
+        format!("{}: ZURÜCK", prompt_label(state, KeyPrompt::Head))
+    } else {
+        "ENTER ODER ESC: ZURÜCK".to_owned()
     }
 }

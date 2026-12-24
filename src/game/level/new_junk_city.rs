@@ -223,6 +223,7 @@ impl LevelData {
             3910.0,
         );
 
+        checkpoints.push(Checkpoint::new(1840.0, FLOOR_Y));
         // Checkpoint 1 before the Cow Catapult zone.
         checkpoints.push(Checkpoint::new(3810.0, FLOOR_Y));
 
@@ -459,6 +460,7 @@ impl LevelData {
         );
         add_enemy(EnemyKind::GuardDog, 8140.0, FLOOR_Y - 90.0, 8040.0, 8390.0);
 
+        checkpoints.push(Checkpoint::new(5640.0, FLOOR_Y - 120.0));
         checkpoints.push(Checkpoint::new(8320.0, FLOOR_Y - 60.0));
 
         // =========================================================================
@@ -512,7 +514,7 @@ impl LevelData {
         ));
 
         let initial_boss =
-            ChuckBoss::new(9340.0, boss_floor_y, arena_min_x + 40.0, arena_max_x - 20.0);
+            ChuckBoss::new(9340.0, boss_floor_y, arena_min_x + 10.0, arena_max_x - 20.0);
 
         Self {
             theme: StageTheme::Junkyard,
@@ -532,6 +534,8 @@ impl LevelData {
             submarine_docks: Vec::new(),
             hamster_mounts: Vec::new(),
             peter_spawn: None,
+            trumpets: Vec::new(),
+            pipes: Vec::new(),
             dark_zones: Vec::new(),
             cow_catapult,
             enemies,

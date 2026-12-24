@@ -3,8 +3,8 @@
 
 use super::boss::ChuckBoss;
 use super::entities::{
-    AirStation, Checkpoint, Compactor, CowCatapult, Enemy, EnemyKind, HamsterMount, MovingPlatform,
-    Pickup, PickupKind, SubmarineDock, TireStack, WhipHook,
+    AirStation, Checkpoint, Compactor, CowCatapult, Enemy, EnemyKind, FlushPipe, HamsterMount,
+    MovingPlatform, Pickup, PickupKind, SubmarineDock, TireStack, Trumpet, WhipHook,
 };
 use super::math::{Rect, Vec2};
 
@@ -14,6 +14,7 @@ mod down_the_tubes;
 mod for_petes_sake;
 mod level_five;
 mod new_junk_city;
+mod upper_paths;
 mod what_the_heck;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,16 +64,32 @@ impl StageId {
 
     pub fn title_de(self) -> &'static str {
         match self {
-            StageId::NewJunkCity => "LEVEL 1: NEW JUNK CITY",
-            StageId::AndyAsteroids => "BONUS: ANDY ASTEROIDS!",
-            StageId::WhatTheHeck => "LEVEL 2: WHAT THE HECK?",
-            StageId::DownTheTubes => "LEVEL 3: DOWN THE TUBES",
-            StageId::SnotAProblem => "LEVEL 4: SNOT A PROBLEM",
-            StageId::LevelFive => "LEVEL 5: LABOR DES PROFESSORS",
-            StageId::ForPetesSake => "LEVEL 6: FOR PETE'S SAKE!",
-            StageId::Buttville => "LEVEL 7: BUTTVILLE (FINALE)",
+            StageId::NewJunkCity => "LEVEL 1: SCHROTTOPIA",
+            StageId::AndyAsteroids => "BONUS: SCHUBKARREN-RALLYE",
+            StageId::WhatTheHeck => "LEVEL 2: AMT DES GRAUENS",
+            StageId::DownTheTubes => "LEVEL 3: ROHRBRUCH",
+            StageId::SnotAProblem => "LEVEL 4: SCHNODDER-DUELL",
+            StageId::LevelFive => "LEVEL 5: SUPPENLABOR",
+            StageId::ForPetesSake => "LEVEL 6: GASSI MIT KNÖDEL",
+            StageId::Buttville => "LEVEL 7: OHRWURMHAUSEN (FINALE)",
             StageId::CompostCellar => "BONUS: DER KOMPOSTKELLER",
             StageId::Garden => "NEU: JAKOBS GARTEN",
+        }
+    }
+
+    /// Line below the name on the sign at the start of a stage.
+    pub fn motto(self) -> &'static str {
+        match self {
+            StageId::NewJunkCity => "HIER LANDET, WAS KEINER MEHR WILL. AUCH DU.",
+            StageId::AndyAsteroids => "DER TOASTER HAT VORFAHRT.",
+            StageId::WhatTheHeck => "BITTE EINSTEIGEN. AUSSTIEG AUF EIGENE GEFAHR.",
+            StageId::DownTheTubes => "SPRING REIN. DER REST ERGIBT SICH.",
+            StageId::SnotAProblem => "WER RUNTERFÄLLT, WIRD GEKAUT.",
+            StageId::LevelFive => "TAGESGERICHT: DU.",
+            StageId::ForPetesSake => "KOPF BENUTZEN, BEVOR ER FÄLLT.",
+            StageId::Buttville => "LAUTER! SIE HÖREN ALLES.",
+            StageId::CompostCellar => "NICHT STEHEN BLEIBEN. ES ZIEHT RUNTER.",
+            StageId::Garden => "",
         }
     }
 
@@ -180,9 +197,24 @@ pub struct LevelData {
     pub submarine_docks: Vec<SubmarineDock>,
     pub hamster_mounts: Vec<HamsterMount>,
     pub peter_spawn: Option<(Vec2, f32)>,
+    pub trumpets: Vec<Trumpet>,
+    pub pipes: Vec<FlushPipe>,
     pub dark_zones: Vec<(f32, f32)>,
     pub cow_catapult: CowCatapult,
     pub enemies: Vec<Enemy>,
     pub pickups: Vec<Pickup>,
     pub initial_boss: ChuckBoss,
+}
+
+impl LevelData {
+    /// A lost life ends every ride, so the vehicles beyond the checkpoint wait for Jakob again.
+    /// Without the submarine the flooded cavern cannot be crossed.
+    pub fn ready_vehicles_after(&mut self, x: f32) {
+        for dock in &mut self.submarine_docks {
+            dock.used &= dock.rect.x < x;
+        }
+        for mount in &mut self.hamster_mounts {
+            mount.used &= mount.rect.x < x;
+        }
+    }
 }

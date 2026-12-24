@@ -3,7 +3,7 @@
 use super::*;
 
 impl LevelData {
-    /// Constructs Level 3 ("Down the Tubes") across 5 zones: glass tube platforming,
+    /// Constructs Level 3 ("Down the Tubes") across 5 zones: toilets that flush Jakob through pipes,
     /// Bathysphere submarine cavern with AirStations, and the Mecha-Feline boss arena.
     pub fn build_down_the_tubes() -> Self {
         const FLOOR_Y: f32 = 860.0;
@@ -12,7 +12,6 @@ impl LevelData {
 
         let mut platforms = Vec::new();
         let mut hazards = Vec::new();
-        let mut tire_stacks = Vec::new();
         let mut whip_hooks = Vec::new();
         let mut checkpoints = Vec::new();
         let mut air_stations = Vec::new();
@@ -32,16 +31,44 @@ impl LevelData {
             next_enemy_id += 1;
         };
 
-        // =========================================================================
-        // ZONE 1 (0..1900): Glass Tube Entry, TubeFish & Spring Pads
-        // =========================================================================
-        platforms.push(Platform::solid(
-            0.0,
-            FLOOR_Y,
-            1920.0,
-            220.0,
-            PlatformStyle::ScrapGround,
-        ));
+        // Heights are measured upwards from the ground.
+        let ground = |platforms: &mut Vec<Platform>, x: f32, w: f32, height: f32| {
+            let y = FLOOR_Y - height;
+            let style = PlatformStyle::ScrapGround;
+            platforms.push(Platform::solid(x, y, w, WORLD_H - y, style));
+        };
+        let tower = |platforms: &mut Vec<Platform>, x: f32, w: f32, h: f32| {
+            let style = PlatformStyle::CarPile;
+            platforms.push(Platform::solid(x, FLOOR_Y - h, w, h, style));
+        };
+        let gallery = |platforms: &mut Vec<Platform>, x: f32, height: f32, w: f32| {
+            let style = PlatformStyle::SteelGirder;
+            platforms.push(Platform::one_way(x, FLOOR_Y - height, w, 18.0, style));
+        };
+        let mut mines = |platforms: &mut Vec<Platform>, x: f32, w: f32| {
+            ground(platforms, x, w, -60.0);
+            hazards.push(HazardZone {
+                rect: Rect::new(x, FLOOR_Y + 34.0, w, 30.0),
+                kind: HazardKind::UnderwaterMine,
+                damage: 25,
+            });
+        };
+        let mut loot = |x: f32, height: f32, kind: PickupKind| {
+            let phase = pickups.len() as f32 * 0.7;
+            pickups.push(Pickup::new(Vec2::new(x, FLOOR_Y - height), kind, phase));
+        };
+        // Every pipe starts in a toilet on the ground and goes down first.
+        let bowl_y = FLOOR_Y - FlushPipe::BOWL_HEIGHT;
+        let flush = |x: f32, down: f32, across: f32, up: f32| {
+            let bottom = bowl_y + down;
+            FlushPipe::new(vec![
+                Vec2::new(x, bowl_y),
+                Vec2::new(x, bottom),
+                Vec2::new(x + across, bottom),
+                Vec2::new(x + across, bottom - up),
+            ])
+        };
+
         platforms.push(Platform::solid(
             -32.0,
             0.0,
@@ -49,108 +76,47 @@ impl LevelData {
             WORLD_H,
             PlatformStyle::SteelGirder,
         ));
-        platforms.push(Platform::solid(
-            420.0,
-            FLOOR_Y - 72.0,
-            150.0,
-            72.0,
-            PlatformStyle::CarPile,
-        ));
-        platforms.push(Platform::one_way(
-            620.0,
-            FLOOR_Y - 148.0,
-            170.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        tire_stacks.push(TireStack::new(920.0, FLOOR_Y - 46.0, 56.0, 46.0));
-        platforms.push(Platform::one_way(
-            875.0,
-            FLOOR_Y - 210.0,
-            180.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(705.0, FLOOR_Y - 180.0),
-            PickupKind::Atom,
-            0.3,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(965.0, FLOOR_Y - 242.0),
-            PickupKind::MegaPlasmaPack,
-            1.1,
-        ));
-        platforms.push(Platform::solid(
-            1240.0,
-            FLOOR_Y - 76.0,
-            220.0,
-            76.0,
-            PlatformStyle::CarPile,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(1350.0, FLOOR_Y - 108.0),
-            PickupKind::PlasmaCell,
-            1.6,
-        ));
 
-        add_enemy(EnemyKind::TubeFish, 520.0, FLOOR_Y - 170.0, 380.0, 820.0);
-        add_enemy(EnemyKind::GuardDog, 1270.0, FLOOR_Y - 106.0, 1245.0, 1415.0);
-        add_enemy(EnemyKind::TubeFish, 1520.0, FLOOR_Y - 165.0, 1380.0, 1820.0);
+        // ZONE 1 (0..2050): the first tower can only be passed through the drain.
+        ground(&mut platforms, 0.0, 2050.0, 0.0);
+        gallery(&mut platforms, 380.0, 110.0, 170.0);
+        loot(465.0, 142.0, PickupKind::Atom);
+        tower(&mut platforms, 780.0, 130.0, 300.0);
+        gallery(&mut platforms, 1050.0, 310.0, 220.0);
+        loot(1160.0, 342.0, PickupKind::MegaPlasmaPack);
+        gallery(&mut platforms, 1310.0, 190.0, 170.0);
+        loot(1395.0, 222.0, PickupKind::PlasmaCell);
+        gallery(&mut platforms, 1730.0, 400.0, 230.0);
+        loot(1770.0, 432.0, PickupKind::Atom);
+        loot(1915.0, 432.0, PickupKind::SuperAtom);
+        add_enemy(EnemyKind::TubeFish, 480.0, FLOOR_Y - 230.0, 330.0, 740.0);
+        add_enemy(EnemyKind::GuardDog, 1240.0, FLOOR_Y - 30.0, 1130.0, 1420.0);
+        add_enemy(EnemyKind::TubeFish, 1560.0, FLOOR_Y - 235.0, 1340.0, 1700.0);
 
-        // =========================================================================
-        // ZONE 2 (1900..3960): Underwater Mine Chasm & Whip-Hooks
-        // =========================================================================
-        platforms.push(Platform::solid(
-            1920.0,
-            FLOOR_Y - 64.0,
-            260.0,
-            284.0,
-            PlatformStyle::ScrapGround,
-        ));
-        platforms.push(Platform::solid(
-            2180.0,
-            FLOOR_Y + 60.0,
-            780.0,
-            160.0,
-            PlatformStyle::ScrapGround,
-        ));
-        hazards.push(HazardZone {
-            rect: Rect::new(2180.0, FLOOR_Y + 34.0, 780.0, 30.0),
-            kind: HazardKind::UnderwaterMine,
-            damage: 25,
-        });
-        whip_hooks.push(WhipHook::new(2290.0, FLOOR_Y - 175.0));
-        platforms.push(Platform::one_way(
-            2410.0,
-            FLOOR_Y - 72.0,
-            130.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        whip_hooks.push(WhipHook::new(2610.0, FLOOR_Y - 175.0));
-        whip_hooks.push(WhipHook::new(2810.0, FLOOR_Y - 175.0));
-        platforms.push(Platform::solid(
-            2960.0,
-            FLOOR_Y,
-            1000.0,
-            220.0,
-            PlatformStyle::ScrapGround,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(2475.0, FLOOR_Y - 104.0),
-            PickupKind::Atom,
-            0.8,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(3250.0, FLOOR_Y - 34.0),
-            PickupKind::SuperAtom,
-            1.4,
-        ));
-        add_enemy(EnemyKind::TubeFish, 2520.0, FLOOR_Y - 210.0, 2240.0, 2900.0);
-        add_enemy(EnemyKind::TubeFish, 3360.0, FLOOR_Y - 150.0, 3100.0, 3680.0);
-
+        // ZONE 2 (2050..3960): mines around an island with two toilets. One leads on, the
+        // other one back to the attic of zone 1.
+        mines(&mut platforms, 2050.0, 330.0);
+        ground(&mut platforms, 2380.0, 250.0, 0.0);
+        mines(&mut platforms, 2630.0, 320.0);
+        ground(&mut platforms, 2950.0, 1010.0, 0.0);
+        loot(2215.0, 90.0, PickupKind::PlasmaCell);
+        loot(2790.0, 90.0, PickupKind::Atom);
+        tower(&mut platforms, 3290.0, 130.0, 96.0);
+        gallery(&mut platforms, 3450.0, 185.0, 190.0);
+        loot(3545.0, 217.0, PickupKind::SuperAtom);
+        loot(3355.0, 128.0, PickupKind::PlasmaCell);
+        add_enemy(EnemyKind::TubeFish, 2230.0, FLOOR_Y - 220.0, 2070.0, 2360.0);
+        add_enemy(EnemyKind::TubeFish, 2790.0, FLOOR_Y - 200.0, 2650.0, 2940.0);
+        add_enemy(EnemyKind::GuardDog, 3560.0, FLOOR_Y - 30.0, 3450.0, 3720.0);
+        checkpoints.push(Checkpoint::new(1600.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(3820.0, FLOOR_Y));
+        let pipes = vec![
+            flush(620.0, 96.0, 384.0, 384.0),
+            flush(1500.0, 96.0, 288.0, 528.0),
+            flush(1960.0, 144.0, 528.0, 192.0),
+            flush(2576.0, 144.0, 528.0, 192.0),
+            flush(2424.0, 192.0, -528.0, 624.0),
+        ];
 
         // =========================================================================
         // ZONE 3 & 4 (3960..8480): Bathysphere Submarine Cavern + AirStations
@@ -278,7 +244,7 @@ impl LevelData {
         let initial_boss = ChuckBoss::new_mecha_feline(
             9340.0,
             boss_floor_y,
-            arena_min_x + 40.0,
+            arena_min_x + 10.0,
             arena_max_x - 20.0,
         );
         let cow_catapult = CowCatapult::new(-2000.0, FLOOR_Y);
@@ -292,7 +258,7 @@ impl LevelData {
             boss_arena_bounds: Rect::new(arena_min_x, 320.0, arena_max_x - arena_min_x, 680.0),
             platforms,
             hazards,
-            tire_stacks,
+            tire_stacks: Vec::new(),
             whip_hooks,
             compactors: Vec::new(),
             moving_platforms: Vec::new(),
@@ -301,6 +267,8 @@ impl LevelData {
             submarine_docks,
             hamster_mounts: Vec::new(),
             peter_spawn: None,
+            trumpets: Vec::new(),
+            pipes,
             dark_zones: Vec::new(),
             cow_catapult,
             enemies,

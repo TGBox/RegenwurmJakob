@@ -1,0 +1,461 @@
+//! Search bot: every platformer stage must be passable from the start to the boss.
+//!
+//! It keeps the healthiest state per place, continues from there with random input and so finds
+//! a way without knowing the level.
+
+use std::collections::BTreeMap;
+
+use super::constants::FIXED_DT;
+use super::level::{PlatformKind, StageId};
+use super::math::Vec2;
+use super::population::CEILING_Y;
+use super::save::Difficulty;
+use super::{GameScreen, GameState, InputState};
+
+const MAX_TRIES: u32 = 12_000;
+const CELL: f32 = 60.0;
+
+fn find_way(stage: StageId, difficulty: Difficulty) -> Option<u32> {
+    let mut state = GameState::new();
+    state.save_data.settings.difficulty = difficulty;
+    state.start_stage(stage, false);
+    find_way_from(state)
+}
+
+fn find_way_from(state: GameState) -> Option<u32> {
+    let mut seed = 0xA5A5_1234_u32;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed >> 4
+    };
+    let goal = if state.peter_puppy.is_some() {
+        state.level.width - 200.0
+    } else {
+        state.boss.arena_min_x
+    };
+    let cell = |s: &GameState| {
+        let pos = s.player.pos;
+        ((pos.x / CELL) as i32, (pos.y / CELL) as i32)
+    };
+    let mut known = BTreeMap::from([(cell(&state), state)]);
+    for attempt in 0..MAX_TRIES {
+        // Mostly continue from the places furthest to the right.
+        let range = if random() % 3 == 0 {
+            known.len()
+        } else {
+            known.len().min(12)
+        };
+        let back = random() as usize % range;
+        let mut state = known.values().nth_back(back)?.clone();
+        let lives = state.player.lives;
+        let mut input = InputState::default();
+        for step in 0..240 {
+            if step % 14 == 0 {
+                let r = random();
+                let right = r % 8 != 0;
+                input = InputState {
+                    right,
+                    left: !right,
+                    up: r & 0x30 == 0,
+                    down: r & 0xC0 == 0,
+                    jump_pressed: r & 0x100 == 0,
+                    jump_held: r & 0x600 != 0,
+                    shoot_held: r & 0x800 != 0,
+                    whip_pressed: r & 0x3000 == 0,
+                    whip_held: r & 0x4000 != 0,
+                    ..Default::default()
+                };
+            } else {
+                input.jump_pressed = false;
+                input.whip_pressed = false;
+            }
+            // Like a player it follows the key hint above a toilet, if not every time.
+            let at_bowl = state.level.pipes.iter().any(|pipe| {
+                let dx = pipe.bowl().center().x - state.player.center().x;
+                (20.0..60.0).contains(&dx.abs()) && (dx > 0.0) == input.right
+            });
+            if at_bowl && state.player.on_ground && attempt % 2 == 0 {
+                input.jump_pressed = true;
+                input.jump_held = true;
+            }
+            state.step_fixed(FIXED_DT, &input);
+            state.drain_events();
+            if state.player.lives < lives || state.screen != GameScreen::Playing {
+                break;
+            }
+            if step % 20 == 0 && state.player.invuln_timer <= 0.0 {
+                if state.player.pos.x >= goal {
+                    return Some(attempt);
+                }
+                let better = known
+                    .get(&cell(&state))
+                    .is_none_or(|old| state.player.health > old.player.health);
+                if better {
+                    known.insert(cell(&state), state.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Searches from the ground near a pickup for a way to grab it.
+fn can_grab(state: &GameState, index: usize) -> bool {
+    let target = state.level.pickups[index].pos;
+    let mut seed = 0x1234_5678_u32 + index as u32;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed >> 4
+    };
+    let solid = |x: f32| {
+        state.level.platforms.iter().find(|p| {
+            p.kind == PlatformKind::Solid
+                && p.rect.y > CEILING_Y
+                && p.rect.x < x - 20.0
+                && p.rect.right() > x + 50.0
+                && !state
+                    .level
+                    .hazards
+                    .iter()
+                    .any(|h| h.rect.x < x + 50.0 && h.rect.right() > x - 20.0)
+        })
+    };
+    let starts = (0..40).flat_map(|i| [-1.0, 1.0].map(|side| target.x + side * i as f32 * 40.0));
+    let Some((x, ground)) = starts
+        .filter_map(|x| solid(x).map(|p| (x, p.rect.y)))
+        .next()
+    else {
+        return false;
+    };
+    let mut start = state.clone();
+    start.level.enemies.clear();
+    start.player.pos = Vec2::new(x, ground - 90.0);
+    let cell = |s: &GameState| {
+        let pos = s.player.pos;
+        ((pos.x / CELL) as i32, (pos.y / CELL) as i32)
+    };
+    let mut known = BTreeMap::from([(cell(&start), start)]);
+    for _ in 0..20_000 {
+        let pick = random() as usize % known.len();
+        let Some(mut state) = known.values().nth(pick).cloned() else {
+            return false;
+        };
+        let mut input = InputState::default();
+        for step in 0..150 {
+            if step % 14 == 0 {
+                let r = random();
+                let right = (r % 4 != 0) == (state.player.pos.x < target.x);
+                input = InputState {
+                    right,
+                    left: !right,
+                    up: r & 0x30 == 0,
+                    jump_pressed: r & 0x100 == 0,
+                    jump_held: r & 0x600 != 0,
+                    whip_pressed: r & 0x3000 == 0,
+                    whip_held: r & 0x4000 != 0,
+                    ..Default::default()
+                };
+            } else {
+                input.jump_pressed = false;
+                input.whip_pressed = false;
+            }
+            state.step_fixed(FIXED_DT, &input);
+            state.drain_events();
+            state.player.health = 100;
+            if state.level.pickups[index].collected {
+                return true;
+            }
+            if (state.player.pos.x - target.x).abs() > 1000.0 {
+                break;
+            }
+            if step % 20 == 0 {
+                known.entry(cell(&state)).or_insert_with(|| state.clone());
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn test_every_pickup_can_be_reached() {
+    for stage in [
+        StageId::NewJunkCity,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::LevelFive,
+        StageId::ForPetesSake,
+        StageId::Buttville,
+        StageId::CompostCellar,
+    ] {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        state.boss_entrance = Some(0.0);
+        let missed: Vec<_> = (0..state.level.pickups.len())
+            .filter(|&i| {
+                // Between the docks Jakob steers a submarine and gets everywhere.
+                let x = state.level.pickups[i].pos.x;
+                let docks = &state.level.submarine_docks;
+                let left = docks.iter().any(|d| d.rect.x < x);
+                let right = docks.iter().any(|d| d.rect.x > x);
+                !(left && right) && !can_grab(&state, i)
+            })
+            .map(|i| state.level.pickups[i].pos)
+            .collect();
+        assert!(missed.is_empty(), "{stage:?}: {missed:?}");
+    }
+}
+
+#[test]
+fn test_every_stage_can_be_passed_on_every_difficulty() {
+    for stage in [
+        StageId::NewJunkCity,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::LevelFive,
+        StageId::ForPetesSake,
+        StageId::Buttville,
+        StageId::CompostCellar,
+    ] {
+        for difficulty in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+            let tries = find_way(stage, difficulty);
+            println!("{stage:?} {difficulty:?}: {tries:?}");
+            assert!(tries.is_some(), "{stage:?} {difficulty:?}: no way found");
+        }
+    }
+}
+
+/// The dumpling walks by itself; the bot has to stay close and knock it over the craters.
+fn escort_dumpling(difficulty: Difficulty) -> Option<f32> {
+    let mut seed = 0x5EED_u32;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed >> 4
+    };
+    let mut state = GameState::new();
+    state.save_data.settings.difficulty = difficulty;
+    state.start_stage(StageId::ForPetesSake, false);
+    let mut known = BTreeMap::from([(0, state)]);
+    for _ in 0..6_000 {
+        let back = random() as usize % known.len().min(8);
+        let mut state = known.values().nth_back(back)?.clone();
+        let lives = state.player.lives;
+        let mut input = InputState::default();
+        for step in 0..240 {
+            let dumpling = state.peter_puppy.as_ref()?.center();
+            if step % 14 == 0 {
+                let r = random();
+                // Mostly just behind it, that is where a whip helps.
+                let behind = state.player.center().x < dumpling.x - 40.0;
+                let right = behind != (r % 5 == 0);
+                input = InputState {
+                    right: right && r & 0x30 != 0,
+                    left: !right && r & 0x30 != 0,
+                    up: r & 0xC0 == 0,
+                    jump_pressed: r & 0x300 == 0,
+                    jump_held: r & 0x400 != 0,
+                    shoot_held: r & 0x800 != 0,
+                    whip_pressed: r & 0x3000 == 0,
+                    ..Default::default()
+                };
+            } else {
+                input.jump_pressed = false;
+                input.whip_pressed = false;
+            }
+            // It follows the key hint above the dumpling, with a human delay.
+            input.whip_pressed |= step % 24 == 0 && state.dumpling_wants_kick();
+            state.step_fixed(FIXED_DT, &input);
+            state.drain_events();
+            if state.homecoming.is_some() {
+                return Some(state.elapsed_time);
+            }
+            if state.player.lives < lives || state.screen != GameScreen::Playing {
+                break;
+            }
+            let dumpling = state.peter_puppy.as_ref()?;
+            let close = (dumpling.pos.x - state.player.pos.x).abs() < 160.0;
+            if step % 20 == 0 && close && dumpling.monster_timer <= 0.0 && dumpling.on_ground {
+                let place = (dumpling.pos.x / CELL) as i32;
+                let better = known
+                    .get(&place)
+                    .is_none_or(|old| state.player.health > old.player.health);
+                if better {
+                    known.insert(place, state.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn test_dumpling_can_be_brought_home_on_every_difficulty() {
+    for difficulty in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+        let secs = escort_dumpling(difficulty);
+        println!("{difficulty:?}: {secs:?}");
+        assert!(secs.is_some(), "{difficulty:?}");
+    }
+}
+
+#[test]
+fn test_one_kick_carries_the_dumpling_over_every_crater() {
+    let mut state = GameState::new();
+    state.start_stage(StageId::ForPetesSake, false);
+    state.level.enemies.clear();
+    let craters: Vec<_> = state.level.hazards.iter().map(|h| h.rect).collect();
+    assert_eq!(craters.len(), 3);
+    for crater in craters {
+        // As soon as the key hint shows up, and at the last moment.
+        for wait in [0.0, 0.7] {
+            let mut state = state.clone();
+            let ground = crater.y - 42.0;
+            if let Some(dumpling) = &mut state.peter_puppy {
+                dumpling.pos = Vec2::new(crater.x - 220.0, ground - dumpling.size.y);
+            }
+            let mut shown = 0.0;
+            for _ in 0..8 * 120 {
+                let Some(dumpling) = &state.peter_puppy else {
+                    panic!("no dumpling");
+                };
+                assert!(dumpling.monster_timer <= 0.0, "{crater:?} {wait}");
+                if dumpling.on_ground && dumpling.pos.x > crater.right() - 32.0 {
+                    break;
+                }
+                state.player.pos = Vec2::new(dumpling.pos.x - 40.0, dumpling.pos.y - 14.0);
+                state.player.health = 100;
+                shown += FIXED_DT * state.dumpling_wants_kick() as i32 as f32;
+                let input = InputState {
+                    whip_pressed: state.dumpling_wants_kick() && shown > wait,
+                    ..Default::default()
+                };
+                state.step_fixed(FIXED_DT, &input);
+                state.drain_events();
+            }
+            assert!(state
+                .peter_puppy
+                .is_some_and(|d| d.pos.x > crater.right() - 32.0));
+        }
+    }
+}
+
+#[test]
+fn test_losing_a_life_in_a_vehicle_does_not_block_the_stage() {
+    for (stage, x) in [
+        (StageId::DownTheTubes, 5200.0),
+        (StageId::LevelFive, 5400.0),
+    ] {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        state.player.lives = 3;
+        let checkpoint = state
+            .level
+            .checkpoints
+            .iter()
+            .filter(|c| c.pos.x < x)
+            .map(|c| c.pos)
+            .next_back();
+        let Some(checkpoint) = checkpoint else {
+            panic!("{stage:?} has no checkpoint");
+        };
+        state.player.pos = checkpoint + Vec2::new(-60.0, -60.0);
+        let right = InputState {
+            right: true,
+            ..Default::default()
+        };
+        let riding = |s: &GameState| s.player.in_submarine || s.player.on_hamster;
+        for _ in 0..10 * 120 {
+            state.step_fixed(FIXED_DT, &right);
+            state.player.health = 100;
+            if riding(&state) {
+                break;
+            }
+        }
+        assert!(riding(&state), "{stage:?}");
+        state.player.health = 0;
+        super::tests::sit_out_death(&mut state);
+        assert!(!riding(&state) && state.player.lives == 2);
+        // The search only builds on places where Jakob can be hurt; let the respite pass.
+        state.player.invuln_timer = 0.0;
+        assert!(find_way_from(state).is_some(), "{stage:?}: stuck");
+    }
+}
+
+#[test]
+fn test_dying_in_the_boss_arena_leads_back_to_the_fight() {
+    for stage in [
+        StageId::NewJunkCity,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::LevelFive,
+        StageId::Buttville,
+        StageId::CompostCellar,
+    ] {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        state.level.enemies.clear();
+        let last = state.level.checkpoints.iter().map(|c| c.pos).next_back();
+        if let Some(checkpoint) = last {
+            state.player.pos = checkpoint + Vec2::new(0.0, -44.0);
+        }
+        let right = InputState {
+            right: true,
+            ..Default::default()
+        };
+        let walk_in = |state: &mut GameState| {
+            for step in 0..12 * 120 {
+                let input = InputState {
+                    jump_pressed: step % 90 == 0,
+                    jump_held: step % 90 < 40,
+                    ..right
+                };
+                state.step_fixed(FIXED_DT, &input);
+                state.player.health = 100;
+                if state.boss.active && state.player.pos.x > state.boss.arena_min_x + 60.0 {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(walk_in(&mut state), "{stage:?}: never got in");
+        state.boss.hp -= 10;
+        state.player.lives = 3;
+        state.player.health = 0;
+        super::tests::sit_out_death(&mut state);
+        assert_eq!(state.boss.hp, state.boss.max_hp);
+        assert!(walk_in(&mut state), "{stage:?}: locked out");
+        assert!(state.boss.active);
+    }
+}
+
+#[test]
+fn test_submarine_cannot_sail_past_its_exit() {
+    let mut state = GameState::new();
+    state.start_stage(StageId::DownTheTubes, false);
+    state.level.enemies.clear();
+    let exit = state.level.submarine_docks[1].rect;
+    state.player.in_submarine = true;
+    state.player.pos = Vec2::new(exit.x - 200.0, exit.y - 260.0);
+    let up_and_away = InputState {
+        right: true,
+        up: true,
+        ..Default::default()
+    };
+    for step in 0..20 * 120 {
+        let input = InputState {
+            jump_pressed: step % 90 == 0,
+            jump_held: step % 90 < 40,
+            ..up_and_away
+        };
+        state.step_fixed(FIXED_DT, &input);
+        state.player.health = 100;
+        state.player.sub_oxygen = 100.0;
+        state.player.sub_hull = 100.0;
+    }
+    assert!(!state.player.in_submarine);
+    assert!(state.boss.active && state.player.pos.x < state.level.width);
+}

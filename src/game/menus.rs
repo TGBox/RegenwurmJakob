@@ -3,7 +3,16 @@
 use super::*;
 
 impl GameState {
+    /// "Back" in menus: Escape, Start or the head button (B) of a gamepad.
+    fn back_pressed(&self, input: &InputState) -> bool {
+        input.pause_pressed || (self.uses_gamepad && input.whip_pressed)
+    }
+
     pub(super) fn step_title_menu(&mut self, input: &InputState) {
+        // The level goes on as the backdrop, without an iris or a bubble left over from the game.
+        self.death_scene = None;
+        self.boss_talk = BossTalk::default();
+        self.player.invuln_timer = 0.0;
         const ITEM_COUNT: usize = 8;
         if input.up_pressed {
             self.menu_cursor = (self.menu_cursor + ITEM_COUNT - 1) % ITEM_COUNT;
@@ -17,10 +26,16 @@ impl GameState {
             self.should_exit = true;
             return;
         }
+        let sideways = input.left_pressed || input.right_pressed;
+        if sideways && self.menu_cursor == 0 && self.save_data.campaign.is_some() {
+            self.campaign_from_start = !self.campaign_from_start;
+            self.events.push(GameEvent::MenuMove);
+        }
         if input.confirm_pressed {
             self.events.push(GameEvent::MenuSelect);
             match self.menu_cursor {
-                0 => self.start_new_game(),
+                0 if self.campaign_from_start => self.start_new_game(),
+                0 => self.continue_campaign(),
                 1 => {
                     self.screen = GameScreen::GardenTitle;
                     self.menu_cursor = 0;
@@ -55,7 +70,7 @@ impl GameState {
             self.menu_cursor = (self.menu_cursor + 1) % item_count;
             self.events.push(GameEvent::MenuMove);
         }
-        if input.pause_pressed {
+        if self.back_pressed(input) {
             self.screen = GameScreen::Title;
             self.menu_cursor = 2;
             self.events.push(GameEvent::MenuSelect);
@@ -99,7 +114,7 @@ impl GameState {
                 self.events.push(GameEvent::MenuMove);
             }
         }
-        if input.pause_pressed || (input.confirm_pressed && self.menu_cursor == 2) {
+        if self.back_pressed(input) || (input.confirm_pressed && self.menu_cursor == 2) {
             self.screen = GameScreen::Title;
             self.menu_cursor = 1;
             self.events.push(GameEvent::MenuSelect);
@@ -112,7 +127,7 @@ impl GameState {
     }
 
     pub(super) fn step_high_scores(&mut self, input: &InputState) {
-        if input.pause_pressed || input.confirm_pressed {
+        if self.back_pressed(input) || input.confirm_pressed {
             self.screen = GameScreen::Title;
             self.menu_cursor = 3;
             self.events.push(GameEvent::MenuSelect);
@@ -120,7 +135,7 @@ impl GameState {
     }
 
     pub(super) fn step_controls_screen(&mut self, input: &InputState) {
-        if input.pause_pressed || input.confirm_pressed {
+        if self.back_pressed(input) || input.confirm_pressed {
             self.screen = GameScreen::Title;
             self.menu_cursor = 4;
             self.events.push(GameEvent::MenuSelect);
@@ -128,8 +143,8 @@ impl GameState {
     }
 
     pub(super) fn step_settings_menu(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 6;
-        if input.pause_pressed {
+        const ITEM_COUNT: usize = 7;
+        if self.back_pressed(input) {
             self.screen = self.settings_return_screen;
             self.menu_cursor = 0;
             self.events.push(GameEvent::MenuSelect);
@@ -186,11 +201,20 @@ impl GameState {
                         self.save_data.settings.control_scheme.cycle(delta);
                     self.save_dirty = true;
                 }
-                4 if input.confirm_pressed => {
+                4 => {
+                    let on = !self.save_data.settings.rumble;
+                    self.save_data.settings.rumble = on;
+                    self.save_dirty = true;
+                    if on {
+                        // Something to feel right away.
+                        self.events.push(GameEvent::CompactorSlam);
+                    }
+                }
+                5 if input.confirm_pressed => {
                     self.request_asset_reload = true;
                     self.events.push(GameEvent::AssetReloaded);
                 }
-                5 if input.confirm_pressed => {
+                6 if input.confirm_pressed => {
                     self.screen = self.settings_return_screen;
                     self.menu_cursor = 0;
                 }
@@ -202,7 +226,7 @@ impl GameState {
     pub(super) fn step_pause_menu(&mut self, input: &InputState) {
         const ITEM_COUNT: usize = 6;
         let resume_screen = self.paused_from_screen;
-        if input.pause_pressed {
+        if self.back_pressed(input) {
             self.screen = resume_screen;
             self.events.push(GameEvent::MenuSelect);
             return;

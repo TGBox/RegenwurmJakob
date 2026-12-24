@@ -92,6 +92,7 @@ fn tuber_fight() -> GameState {
     state.player.invuln_timer = 1000.0;
     state.step_fixed(FIXED_DT, &idle());
     assert!(state.boss.active);
+    state.boss_entrance = Some(0.0);
     state
 }
 
@@ -171,4 +172,30 @@ fn test_every_sludge_pool_can_be_climbed_out_of() {
             );
         }
     }
+}
+
+#[test]
+fn test_cabbage_leaf_sinks_under_jakob_and_comes_up_without_him() {
+    let mut state = GameState::new();
+    state.start_stage(StageId::CompostCellar, false);
+    state.level.enemies.clear();
+    let leaf = state.level.moving_platforms[0].clone();
+    assert!(leaf.sinks);
+    state.player.pos = Vec2::new(leaf.pos.x + 39.0, leaf.pos.y - 46.0);
+    let idle = InputState::default();
+    // Enough time to move on, then the sludge gets him.
+    for _ in 0..80 {
+        state.step_fixed(FIXED_DT, &idle);
+    }
+    assert_eq!(state.player.health, 100);
+    assert!(state.level.moving_platforms[0].pos.y > leaf.pos.y + 8.0);
+    for _ in 0..120 {
+        state.step_fixed(FIXED_DT, &idle);
+    }
+    assert!(state.player.health < 100);
+    state.player.pos = Vec2::new(200.0, 700.0);
+    for _ in 0..240 {
+        state.step_fixed(FIXED_DT, &idle);
+    }
+    assert_eq!(state.level.moving_platforms[0].pos.y, leaf.pos.y);
 }

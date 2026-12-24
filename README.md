@@ -1,19 +1,25 @@
 # RegenwurmJakob
 
-Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad** und **Gilrs** (inkl. **WASM-Browser-Build**, **`localStorage`-Savegames**, **HTML5 Gamepad API** und **GitHub Actions CI/Pages**) — mit der kompletten **8-Stage-Kampagne** von *New Junk City* bis *Buttville* plus der eigenen Bonus-Stage *Der Kompostkeller* und dem eigenständigen Rätselspiel *Jakobs Garten*.
+Ein abgedrehter Jump'n'Run in Rust mit **Macroquad** und **Gilrs**, in der Spielmechanik angelehnt an die Klassiker der 16-Bit-Zeit, aber mit eigenen Figuren, Welten und Namen. Dazu gehören eine **Kampagne** von *Schrottopia* bis *Ohrwurmhausen*, die Bonus-Stage *Der Kompostkeller* und das eigenständige Rätselspiel *Jakobs Garten*. Läuft am Desktop und als **WASM-Browser-Build**.
 
 ## Features
 
 - **Komplette 8-Stage-Kampagne & Level-Auswahl:**
-  - **Level 1 (*New Junk City*):** Schrottplatz in 5 Zonen mit Reifenstapeln, Kranhaken-Pendelschwüngen (direkt vom Boden & aus der Luft einhakbar, `[E]`-Anzeige, Seilklettern), Stromschrott & Giftöl, Schrottpressen, Kuh-&-Kühlschrank-Katapult, Psycho-Krähen, Wachhunden und dem 3-Phasen-Endboss *Chuck* samt Kuh-Orbit-Finale.
-  - **Bonus-Zwischenlevel (*Andy Asteroids!*):** Pseudo-3D-Wurmloch-Rennen auf dem Pocket-Rocket gegen *Psy-Crow* mit Raketen-Turbo, Schild- & Boost-Sphären sowie zerstörbaren Asteroiden.
-  - **Level 2 (*What the Heck?*):** 5 Höllen- & Bürokratie-Zonen mit Lava-Gruben, Feuerball-werfenden Schneemännern, Dämonen-Imps, Höllen-Glocken-Katapult und dem 3-Phasen-Bosskampf gegen *Evil the Cat*.
-  - **Level 3 (*Down the Tubes*):** Unterwasser-Röhrenlabor mit Unterwasserminen, Tube-Fischen, **Bathysphere-U-Boot-Sektion** (360°-Schubsteuerung, Sauerstoff- & Hüllenanzeige, `AirStation`-Lufttankstellen) und dem 3-Phasen-Bosskampf gegen die **Mecha-Katze & Bob der Goldfisch**.
-  - **Level 4 (*Snot a Problem*):** Vertikales 3-Runden-Bungee-Schleimduell gegen **Major Mucus** mit elastischer Seil-Physik, Peitschen-Slams in Stachelwände und dem Riesen-Schleimmonster am Boden.
-  - **Level 5 (*Labor des Professors*):** Bio-Labor mit Säurebecken, Verdunkelungskorridor samt Spotlight-Effekt, rasantem **Taschen-Hamster-Ritt**, `LabMutant`/`Eyeball`-Gegnern und Bosskampf gegen **Professor Chicken**.
-  - **Level 6 (*For Pete's Sake!*):** Escort-Level mit **Peter Puppy** — peitsche ihn rechtzeitig über Meteorkrater in Richtung Hundehütte (bei Treffern verwandelt er sich kurzzeitig ins gefräßige Monster).
-  - **Level 7 (*Buttville* Finale):** Bienenstock-Tunnel voller Dornenfallen und `HiveWasp`-Gegner bis zum Showdown gegen **Queen Slug-for-a-Butt** — gefolgt von *Prinzessin What's-Her-Name* im Kampagnen-Finale!
-  - **Bonus-Stage (*Der Kompostkeller*, eigene Kreation):** Feuchter Gewölbekeller mit Faulschlamm-Becken, Wurzel-Plattformen und Peitschenhaken über dem großen Schlammbecken. Neue Gegner: **Schimmelsporen** (stoßen bei Annäherung einen Sporenring aus) und **Kellerasseln** (rollen sich nach jedem Treffer zur unverwundbaren Kugel ein und rollen auf dich zu). Endboss **König Knollgrimm**, eine riesige Kartoffel, die sich eingräbt, unter dir wieder auftaucht und Keimlinge verschießt. Nur über die Level-Auswahl erreichbar, mit eigenem Synth-Soundtrack.
+  - **Level 1 (*Schrottopia*):** Schrottplatz unter einem sabbernden Mond, mit bissigen Klavieren, überkochenden Klos und Steinblöcken mit Gesicht, in 5 Zonen. Mit Glibber-Trampolinen, Klospülungs-Zügen zum Schwingen (direkt vom Boden & aus der Luft, mit Anzeige der passenden Taste), Stromschrott & Schleim, wütenden Fleischklopfern und dem Badewannen-Gartenzwerg-Katapult. Gegner: **Flatterwecker**, **Beißer** und **Rollaugen**. Endboss ist die Waschmaschine **Schleuder-Horst** in 3 Phasen, danach kommt der Zwerg aus dem Orbit zurück.
+  - **Bonus-Zwischenlevel (*Schubkarren-Rallye*):** Pseudo-3D-Rennen durch einen Tunnel voller Augen, in der Raketen-Schubkarre gegen den **Turbo-Toaster**, mit Turbo-Donuts und wütenden Fleischbällchen.
+  - **Level 2 (*Amt des Grauens*):** Höllische Behörde in 5 Zonen und mehreren Stockwerken: **Paternoster** tragen Jakob über Aktentürme und Lava, im Stempelsaal schlagen die Pressen als Welle zu. Mit spuckenden **Kaffeemaschinen**, bissigen **Aktenflattern** und dem Bosskampf gegen den Riesenlocher **Oberamtsrat Locher**.
+  - **Level 3 (*Rohrbruch*):** Überflutete Sanitärwelt, in der Jakob ins Klo springt und **durch die Rohre gespült** wird, mit glotzenden Minen, **Klobürstenfischen**, einer Fahrt im **Badewannen-U-Boot** (360°-Schubsteuerung, Sauerstoff- & Hüllenanzeige, Blubber-Lufttankstellen) und dem Bosskampf gegen die Riesen-Quietscheente **Admiral Quietsch**, angefeuert von **Kernseife Kevin**.
+  - **Level 4 (*Schnodder-Duell*):** Vertikales 3-Runden-Bungee-Duell gegen **Schnodder-Sepp** mit elastischer Seil-Physik, Kopfstößen in Stachelwände und einem hungrigen Abfluss am Boden.
+  - **Level 5 (*Suppenlabor*):** Labor voller brodelnder Suppe mit Verdunkelungskorridor, rasantem **Staubsauger-Ritt** (Gegner in Reihe wegschlürfen gibt steigenden Bonus), **Hirngläsern** auf Hühnerbeinen, fliegenden **Spiegeleiern** und dem Bosskampf gegen **Professor Suppenhirn**.
+  - **Level 6 (*Gassi mit Knödel*):** Begleite den nervösen **Knödel** zu seinem Kochtopf und stoße ihn kurz vor der Kante mit dem Kopf über die zahnigen Krater (die passende Taste erscheint über ihm). **Hydranten** spritzen Jakob im Takt hoch in die Luft und lassen den Knödel hüpfen. Wird er getroffen, verwandelt er sich kurz in ein gefräßiges Monster.
+  - **Level 7 (*Ohrwurmhausen*, Finale):** Stadt aus Ohren und Schmalz voller Zahnfallen und **Wattestäbchen-Wespen**, mit **Schalltrichtern**, die Jakob im Takt nach oben pusten, bis zum Showdown gegen **Königin Ohrenschmalz**. Zur Belohnung gibt es das *Heilige Käsebrötchen*.
+  - **Bonus-Stage (*Der Kompostkeller*, eigene Kreation):** Feuchter Gewölbekeller mit Faulschlamm-Becken, **Kohlblättern, die unter Jakob versinken**, Wurzel-Plattformen und Peitschenhaken über dem großen Schlammbecken. Neue Gegner: **Schimmelsporen** (stoßen bei Annäherung einen Sporenring aus) und **Kellerasseln** (rollen sich nach jedem Treffer zur unverwundbaren Kugel ein und rollen auf dich zu). Endboss **König Knollgrimm**, eine riesige Kartoffel, die sich eingräbt, unter dir wieder auftaucht und Keimlinge verschießt. Nur über die Level-Auswahl erreichbar, mit eigenem Synth-Soundtrack.
+  - **Obere Wege:** Ab dem Suppenlabor (und im Kompostkeller) führen Simse, Schwebebänke und Haken zu zusätzlicher Beute. Unten geht es immer auch ohne sie weiter.
+  - **Kampagne fortsetzen:** Nach jedem geschafften Level werden Leben, Mega-Plasma und Punkte gesichert. Im Titelmenü geht es dort weiter, mit `Links`/`Rechts` wählst du stattdessen einen Neubeginn.
+  - **Eigene Boss-Angriffe:** Papierregen vom Locher, Entenhüpfer von Admiral Quietsch (unten durchlaufen!), heiße Suppenpfützen vom Professor und Wespenruf der Königin, jeweils ab der zweiten Phase.
+  - **Bosse mit Auftritt:** Jeder Boss wird mit Kameraschwenk und Namenstafel vorgestellt und kommentiert den Kampf in Sprechblasen.
+  - **Alles lebt:** Dekoration wackelt und beschwert sich, wenn du sie triffst, und am Himmel blinzeln schlecht gelaunte Himmelskörper. Steht Jakob länger herum, geht sein Kopf auf Wanderschaft.
+  - **Schwierigkeitsgrad:** Auf *Normal* und *Schwer* füllen zusätzliche Gegner ruhige Abschnitte. Jeder dritte besiegte Gegner hinterlässt ein Atom, das den Anzug repariert.
 - **Jakobs Garten (eigenes Rätselspiel, direkt im Hauptmenü):**
   - Jakob, ein Regenwurm mit Eichelhut, kann sich **teilen**: Sein Hinterteil hält Schalter gedrückt, lenkt Käfer ab und dient als Sprungfeder. Das Vorderteil allein ist kleiner und schneller, aber verletzlich.
   - Das Vorderteil kann sich außerdem durch **lockere Erde graben**.
@@ -27,14 +33,14 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
   - **Abgrund-Rettung:** Auf *Leicht*/*Normal* setzt dich ein Sturz in den Abgrund für 20/35 Anzug-Schaden auf den letzten sicheren Boden zurück, statt ein Leben zu kosten. Auf *Schwer* bleibt er tödlich.
   - **Checkpoints heilen** je nach Schwierigkeitsgrad auf 100 %/60 %/0 %, und alle **20.000 Punkte** pro Stage gibt es ein Extraleben.
 - **Einstellungsmenü, Hot-Reload & Steuerung (Tastatur & Gamepad):**
-  - `120 Hz` Fixed-Timestep-Physik mit Coyote Time, Jump Buffering, variabler Sprunghöhe, Helikopter-Kopf, 8-Wege-Plasma-Blaster, Mega-Plasma, Kopf-Peitsche & Haken-Schwung.
+  - `120 Hz` Fixed-Timestep-Physik mit Coyote Time, Jump Buffering, variabler Sprunghöhe, Helikopter-Kopf, 8-Wege-Plasma-Blaster, Mega-Plasma, 8-Wege-Kopf-Peitsche & Haken-Schwung.
   - **`EINSTELLUNGEN`** (Haupt- & Pausemenü): Schwierigkeitsgrad (*Leicht / Normal / Schwer*), getrennte SFX-/BGM-Lautstärke und 3 Tastatur-Schemata (*Standard*, *Klassik*, *Linkshänder*).
-  - **Gamepad-Unterstützung:** `gilrs` am Desktop sowie **HTML5 Gamepad API** im Browser (`web/index.html`).
+  - **Gamepad-Unterstützung:** `gilrs` am Desktop sowie **HTML5 Gamepad API** im Browser (`web/index.html`). Am Desktop vibriert der Controller bei Treffern, Gebrüll und Explosionen (in den Einstellungen abschaltbar).
 - **WASM-Browser-Build, Bestenliste & Assets:**
-  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und automatischem In-Memory-Fallback für alle **58** prozeduralen 16-Bit-Sprites & **43** Synth-Audio-Tracks.
+  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und eingebetteten Sprites & **51** Synth-Audio-Tracks.
   - Persistente Top-5-**Bestenliste** sowie Rekord-Punkte, Bestzeiten, Speedrun-Geister & Einstellungen (`save_data.cfg` am Desktop, `localStorage` im Browser).
   - Fenstermodus (`1280×720`) & Vollbild (`F11`), Retro-4:3-Modus (`F10`), CRT-Scanlines (`F9`), Debug-Inspektor (`F8`), **Asset Hot-Reload (`F5`)** und Stummschaltung (`M`).
-  - Sofort spielbar oder anpassbar mit eigenen lokalen SNES-Spritesheets (`atlas.cfg` inkl. `grid(...)`-Slicing) & Audiodateien in `assets/` (siehe [`assets/README.md`](assets/README.md)).
+  - Sofort spielbar; eigene Audiodateien lassen sich in `assets/audio/` ablegen (siehe [`assets/README.md`](assets/README.md)).
 
 ## Steuerung
 
@@ -46,6 +52,7 @@ Ein spielbares **1:1-Remake von SNES *Earthworm Jim*** in Rust mit **Macroquad**
 | Plasma-Blaster | `X`, `J` oder `Strg` | `West` (`X` / `□`) oder `RT` |
 | Mega-Plasma | `U`, `V` oder `Umschalt (Shift)` | `North` (`Y` / `△`) oder `RB` |
 | Kopf-Peitsche & Haken-Schwung | `E`, `C` oder `L` (Tipp/Halten) | `East` (`B` / `○`) |
+| Kopf-Peitsche richten | Richtung halten: hoch, schräg, in der Luft auch runter | Stick / D-Pad |
 | Pause / Zurück | `ESC` oder `P` | `Start` |
 | Schnell-Neustart | `R` | `Select` |
 | Vollbild / 4:3 / CRT / Debug / Reload / Stumm | `F11` / `F10` / `F9` / `F8` / `F5` / `M` | — |
@@ -95,17 +102,18 @@ RegenwurmJakob/
 ├── assets/
 │   ├── audio/                # Optionale lokale SFX/BGM (.wav / .ogg)
 │   ├── fonts/                # Optionale lokale Schriftart
-│   ├── sprites/              # Optionale SNES-Spritesheets + atlas.cfg
+│   ├── sheets/               # Eigene animierte Sprites (erzeugt, im Programm eingebettet)
 │   └── README.md             # Anleitung zum Einbinden lokaler Assets
 ├── src/
 │   ├── game/                 # Engine-unabhängige Spiellogik & Headless-Tests
-│   │   ├── level/            # Ein Level-Builder pro Stage (new_junk_city.rs … compost_cellar.rs)
-│   │   ├── actors.rs         # Gegner-KI, Pickups, Checkpoints, Peter Puppy & Boss-Ablauf
-│   │   ├── andy_asteroids.rs # Pseudo-3D-Tunnelrennen gegen Psy-Crow
+│   │   ├── level/            # Ein Level-Builder pro Stage (new_junk_city.rs … compost_cellar.rs), obere Wege in upper_paths.rs
+│   │   ├── actors.rs         # Gegner-KI, Pickups, Checkpoints, Knödel & Boss-Ablauf
+│   │   ├── andy_asteroids.rs # Pseudo-3D-Tunnelrennen gegen den Turbo-Toaster
 │   │   ├── boss.rs           # Boss-KI (inkl. König Knollgrimm mit Eingrab-Angriff)
 │   │   ├── camera.rs         # Look-Ahead-Kamera & Screen-Shake
 │   │   ├── combat.rs         # Plasma, Peitschen-Treffer, Projektile & Schaden
 │   │   ├── constants.rs      # Physik-, Kampf- & UI-Konstanten
+│   │   ├── decor.rs          # Lebende Dekoration: Verteilung, Treffer & Sprüche
 │   │   ├── effects.rs        # Partikel, Hit-Stop & schwebende Texte
 │   │   ├── entities.rs       # Gegner, Pickups, AirStation, HamsterMount, PeterPuppy
 │   │   ├── garden/           # Jakobs Garten: Regeln, Raum-Parser, Textkarten & Bot-Tests
@@ -115,17 +123,20 @@ RegenwurmJakob/
 │   │   ├── menus.rs          # Titel, Level-Auswahl, Einstellungen, Pause & Endbildschirme
 │   │   ├── player.rs         # Spielerzustand, U-Boot-/Hamster-Werte & Peitsche
 │   │   ├── player_physics.rs # Plattformer-, Schwung- & U-Boot-Physik, Kollisionen
+│   │   ├── population.rs     # Zusätzliche Gegner je nach Schwierigkeitsgrad
 │   │   ├── progression.rs    # Abgrund-Rettung, sicherer Boden, Extraleben, Kompostkeller-Ende
 │   │   ├── save.rs           # Bestenliste, Geister & Einstellungen (Schwierigkeit/Audio/Steuerung)
-│   │   ├── snot_a_problem.rs # Level 4: Vertikales Bungee-Duell gegen Major Mucus
-│   │   ├── tests*.rs         # Deterministische Unit-Tests (117 Tests insgesamt)
+│   │   ├── snot_a_problem.rs # Level 4: Vertikales Bungee-Duell gegen Schnodder-Sepp
+│   │   ├── tests*.rs         # Deterministische Unit-Tests
+│   │   ├── terrain.rs        # Hügel auf den flachen Bodenblöcken
 │   │   └── mod.rs            # GameState, Kampagnen-Steuerung & 120-Hz-Simulation
-│   ├── assets/               # Atlas-Parser (Rect & Grid), 58 Sprites & 43 Audio-Tracks
-│   ├── render/               # Renderer nach Ebenen (world, actors, overlays, compost, garden), HUD
+│   ├── assets/               # Sprite-Bögen, Pixelschrift & 51 Audio-Tracks
+│   ├── render/               # Renderer nach Ebenen (scenery, world, actors, bosses, hero, overlays, garden), HUD
 │   ├── gamepad.rs            # Gamepad-Treiber (gilrs native, HTML5 Gamepad API unter WASM)
 │   ├── save_io.rs            # Atomare Speicherung (save_data.cfg native, localStorage unter WASM)
 │   └── main.rs               # Macroquad-Fenster, Input-Schemata, F5-Reload & Game-Loop
-├── .github/workflows/ci.yml  # GitHub Actions CI & GitHub Pages WASM-Deployment
+├── tools/                    # make_sprites.py erzeugt alle Bilder in assets/sheets/; die Figuren sind 3D-Modelle in sculpt/ (Python: cairocffi, opencv, numpy; dazu gcc)
+├── .github/workflows/ci.yml  # GitHub Actions CI: Prüfungen, Release- & WASM-Build
 ├── web/
 │   └── index.html            # HTML5/WASM-Launcher (mq_js_bundle + Bridge-Plugin)
 ├── Cargo.toml
