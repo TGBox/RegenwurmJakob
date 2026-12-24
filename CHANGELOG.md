@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v2.0.0
+
+- 2026-12-24 (eb9b56c): feat: harder game and nine garden rooms with blowing flowers
+
 ## SemVer v1.2.0
 
-- 2026-12-24 (d1b1971): feat: crazy run continues
+- 2026-12-24 (5e2c1fb): feat: crazy run continues
 
 ## SemVer v1.1.0
 

@@ -203,7 +203,9 @@ impl Bot {
     /// Steers the front half into the wind and hovers at its end.
     fn fly_up(&mut self, col: f32) {
         self.fly(col, |bot| {
-            !bot.g.worm.on_ground && bot.g.worm.vel.y.abs() < 12.0
+            let feet = bot.g.worm.feet;
+            let top = bot.g.room.wind_top(feet);
+            top.is_some_and(|top| feet.y < top + HOVER_DEPTH + 7.0)
         });
     }
 
@@ -1243,6 +1245,8 @@ fn test_bots_solve_every_room_on_easy_and_hard() {
         test_bot_solves_room_twenty_one_up_to_the_attic();
         test_bot_solves_room_twenty_two_through_the_locks();
         test_bot_escapes_the_mole_in_room_twenty_three();
+        test_bot_solves_room_twenty_four_while_the_beetle_chews();
+        test_bot_solves_room_twenty_five_with_a_long_breath();
     }
 }
 
@@ -1849,4 +1853,37 @@ fn test_lift_never_pushes_jakobs_head_into_the_ceiling() {
         assert!(!bot.g.room.blocks(bot.g.worm.rect()), "{:?}", bot.g.worm);
         bot.walk_to(24.0);
     }
+}
+
+#[test]
+fn test_bot_solves_room_twenty_four_while_the_beetle_chews() {
+    let mut bot = Bot::in_room(23);
+    bot.throw_onto(18.8, false);
+    bot.wait_until("the beetle bites", Bot::is_chewing);
+    bot.walk_to(31.5);
+    bot.jump_to(38.0);
+    bot.walk_to(48.0);
+    assert!(bot.g.deaths == 0);
+    bot.regrow();
+    bot.take_the_lift(59.0);
+    bot.jump_to(65.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_twenty_five_with_a_long_breath() {
+    let mut bot = Bot::in_room(24);
+    bot.walk_to(8.0);
+    bot.drop_tail();
+    bot.walk_to(12.0);
+    for flower in [17.0, 23.0, 28.0] {
+        bot.fly_up(flower);
+    }
+    bot.fly_to(32.5);
+    bot.walk_to(33.5);
+    bot.jump_into_wind(40.0);
+    bot.fly_to(46.0);
+    bot.enter_exit();
+    bot.assert_cleared();
 }

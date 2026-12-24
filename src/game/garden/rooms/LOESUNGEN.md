@@ -62,4 +62,10 @@ Diese Wege gehen auch die Bot-Tests in `../tests.rs`. Es gibt oft weitere.
 23. **Maulwurf, die Dritte:** Gleich zu Beginn das Hinterteil ablegen, es hält ihn auf. Danach klein
     bleiben: mit dem Wind auf den Block, über die Dornen, durch den Gang und auf den letzten Block.
 
+24. **Nur geliehen:** Hinterteil auf den Schalter werfen und warten, bis der Käfer kaut. Dann sofort
+    los, über die Dornen und durchs Tor, bevor er aufgegessen hat. Die hohe Wand nimmst du mit dem
+    Aufzug wie in Raum 17.
+25. **Langer Atem:** Hinterteil gleich ablegen. In jedem Wind ganz nach oben tragen lassen, erst dann
+    weiter. Auf der Kruste kannst du ausruhen, von dort mit Anlauf zur letzten Blume springen.
+
 Überall gilt: `Runter` halten lässt das Hinterteil nachwachsen, `R` startet den Raum neu.
