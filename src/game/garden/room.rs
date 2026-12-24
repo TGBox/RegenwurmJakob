@@ -18,7 +18,7 @@ const PLATE_HEIGHT: f32 = 4.0;
 pub const ROOM_DIR: &str = "src/game/garden/rooms";
 
 /// Built-in rooms in play order: file name and embedded map.
-const ROOM_SOURCES: [(&str, &str); 23] = [
+const ROOM_SOURCES: [(&str, &str); 25] = [
     ("1_schalter.txt", include_str!("rooms/1_schalter.txt")),
     ("2_trittstufe.txt", include_str!("rooms/2_trittstufe.txt")),
     ("3_koeder.txt", include_str!("rooms/3_koeder.txt")),
@@ -68,6 +68,14 @@ const ROOM_SOURCES: [(&str, &str); 23] = [
     (
         "23_maulwurf_fliegt.txt",
         include_str!("rooms/23_maulwurf_fliegt.txt"),
+    ),
+    (
+        "24_nur_geliehen.txt",
+        include_str!("rooms/24_nur_geliehen.txt"),
+    ),
+    (
+        "25_langer_atem.txt",
+        include_str!("rooms/25_langer_atem.txt"),
     ),
 ];
 
