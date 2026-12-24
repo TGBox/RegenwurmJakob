@@ -79,6 +79,7 @@ pub enum Sheet {
     GardenCrust,
     GardenWater,
     GardenBouncer,
+    GardenBlower,
     GardenWall,
     GardenCeiling,
     GardenParts,
@@ -124,7 +125,7 @@ macro_rules! skin_png {
 }
 
 impl Sheet {
-    const SHARED: [Sheet; 51] = [
+    const SHARED: [Sheet; 52] = [
         Sheet::GnomeGold,
         Sheet::Lids,
         Sheet::Dentures,
@@ -163,6 +164,7 @@ impl Sheet {
         Sheet::GardenCrust,
         Sheet::GardenWater,
         Sheet::GardenBouncer,
+        Sheet::GardenBlower,
         Sheet::GardenWall,
         Sheet::GardenCeiling,
         Sheet::GardenParts,
@@ -236,6 +238,7 @@ impl Sheet {
             Sheet::GardenCrust => (sheet_png!("garden_crust"), 1),
             Sheet::GardenWater => (sheet_png!("garden_water"), 8),
             Sheet::GardenBouncer => (sheet_png!("garden_bouncer"), 2),
+            Sheet::GardenBlower => (sheet_png!("garden_blower"), 4),
             Sheet::GardenWall => (sheet_png!("garden_wall"), 8),
             Sheet::GardenCeiling => (sheet_png!("garden_ceiling"), 1),
             Sheet::GardenParts => (sheet_png!("garden_parts"), 15),

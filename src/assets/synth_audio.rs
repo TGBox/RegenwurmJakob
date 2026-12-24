@@ -33,6 +33,7 @@ pub enum SoundKey {
     SporePuff,
     Splash,
     TrumpetBlast,
+    Gust,
     Flush,
     SubBump,
     BungeeSnap,
@@ -63,7 +64,7 @@ pub enum SoundKey {
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 52] = [
+    pub const ALL: [SoundKey; 53] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -89,6 +90,7 @@ impl SoundKey {
         SoundKey::SporePuff,
         SoundKey::Splash,
         SoundKey::TrumpetBlast,
+        SoundKey::Gust,
         SoundKey::Flush,
         SoundKey::SubBump,
         SoundKey::BungeeSnap,
@@ -145,6 +147,7 @@ impl SoundKey {
             SoundKey::SporePuff => "sfx_spore_puff",
             SoundKey::Splash => "sfx_splash",
             SoundKey::TrumpetBlast => "sfx_trumpet_blast",
+            SoundKey::Gust => "sfx_gust",
             SoundKey::Flush => "sfx_flush",
             SoundKey::SubBump => "sfx_sub_bump",
             SoundKey::BungeeSnap => "sfx_bungee_snap",
@@ -232,6 +235,7 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::SporePuff => gen_puff(),
         SoundKey::Splash => gen_splash(),
         SoundKey::TrumpetBlast => gen_trumpet_blast(),
+        SoundKey::Gust => gen_gust(),
         SoundKey::Flush => gen_flush(),
         SoundKey::SubBump => gen_sweep(0.16, 220.0, 95.0, Wave::Triangle, 0.36),
         SoundKey::BungeeSnap => gen_tire_bounce(),
@@ -621,6 +625,24 @@ fn gen_trumpet_blast() -> Vec<i16> {
             let turn = phase.fract() * std::f32::consts::TAU;
             let brass = turn.sin() + 0.6 * (turn * 2.0).sin() + 0.4 * (turn * 3.0).sin();
             to_i16((brass * 0.17 + air * 0.16) * (t / 0.05).min(1.0) * (1.0 - t))
+        })
+        .collect()
+}
+
+/// The flower blows through pursed lips: a soft puff of air with a rising whistle in it.
+fn gen_gust() -> Vec<i16> {
+    let n = (0.55 * SAMPLE_RATE as f32) as usize;
+    let (mut low, mut slow, mut phase) = (0.0_f32, 0.0_f32, 0.0_f32);
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            // The air gets brighter as it rises; without its deepest part it does not rumble.
+            low += (pseudo_noise(i) - low) * (0.08 + 0.22 * t);
+            slow += (low - slow) * 0.02;
+            phase += (310.0 + 260.0 * t) * (1.0 + 0.02 * (t * 60.0).sin()) / SAMPLE_RATE as f32;
+            let whistle = osc(phase, Wave::Sine) * 0.09;
+            let swell = (t / 0.18).min(1.0) * (1.0 - t).powf(1.3);
+            to_i16(((low - slow) * 1.1 + whistle) * swell)
         })
         .collect()
 }

@@ -331,7 +331,7 @@ def decor(phases=8):
 GNOME, TUB, PULL, OUTHOUSE, SOCK, PANTS, FOAM, JELLY, MALLET, TONGUE = range(10)
 BEETLE, SHROOM, DEW, MOLE, WORM, SEGMENT, SPROUT, SPORES, POTATO, CLOD, WALL_EYE, ROCKET, SOUP = range(10, 23)
 COIL, BARREL, CHAIN, MINE, FANG, PLANK, BOARD, SCRAP, GUMS = range(23, 32)
-PEBBLE, THORN, HOLE, JUNK, BLOOM, BRAID, TRUMPET, SOUND, PAPER, PUDDLE, CABIN, WHEEL, DRAIN, TOILET, CABBAGE, DENTURES, LID, BOUNCER = range(32, 50)
+PEBBLE, THORN, HOLE, JUNK, BLOOM, BRAID, TRUMPET, SOUND, PAPER, PUDDLE, CABIN, WHEEL, DRAIN, TOILET, CABBAGE, DENTURES, LID, BOUNCER, BLOWER = range(32, 51)
 FRONT = math.tau / 4
 
 
@@ -399,6 +399,8 @@ def props():
                           (SHROOM, 0, 0, 16, FRONT), (SHROOM, 1, 0, 16, FRONT), (DEW, 0, 0, 0, FRONT)], 48, 36, 72)
     # Trampoline mushroom at rest and under load
     sheet("garden_bouncer", [(BOUNCER, k, 0, 16, FRONT - .2) for k in range(2)], 52, 40, 40, 5)
+    # 0-2 flower blowing upwards, 3 flying seed
+    sheet("garden_blower", [*((BLOWER, k, 0, 16, FRONT - .2) for k in range(3)), (BLOWER, 3, 0, 0, FRONT)], 52, 44, 48, 5)
     # 0-1 pebble of each channel, 2-4 thorns, 5 way out, 6-11 junk buried in the soil, 12-14 flowers
     sheet("garden_parts", [*((PEBBLE, k, 0, 20, FRONT) for k in range(2)), *((THORN, k, 0, 20, FRONT) for k in range(3)),
                            (HOLE, 0, 0, 0, 1.3), *((JUNK, k, 0, 0, 1.2) for k in range(6)), *((BLOOM, k, 0, 20, 1.2) for k in range(3))], 48, 48, 80)

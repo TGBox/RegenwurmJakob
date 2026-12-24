@@ -32,6 +32,8 @@ pub struct SnotAProblemState {
     pub jim_cord_hp: i32,
     pub jim_whip_timer: f32,
     pub jim_whip_cooldown: f32,
+    /// How fast Sepp chases and how much hits wear down Jakob's cord, by difficulty.
+    pub pace: f32,
     pub jim_invuln_timer: f32,
     pub mucus_x: f32,
     pub mucus_y: f32,
@@ -66,6 +68,7 @@ impl SnotAProblemState {
             jim_cord_hp: 100,
             jim_whip_timer: 0.0,
             jim_whip_cooldown: 0.0,
+            pace: 1.0,
             jim_invuln_timer: 0.0,
             mucus_x: 420.0,
             mucus_y: 190.0,
@@ -155,7 +158,7 @@ impl SnotAProblemState {
 
         // 2. Major Mucus AI steering (gets faster each round).
         self.mucus_ai_timer += dt;
-        let ai_speed = 135.0 + later * 35.0;
+        let ai_speed = (135.0 + later * 35.0) * self.pace;
         let to_jim = (self.jim_x - self.mucus_x).signum();
         let target_vx = if self.mucus_ai_timer.sin() > -0.4 {
             to_jim * ai_speed
@@ -247,7 +250,7 @@ impl SnotAProblemState {
             self.jim_x = self.left_wall_x + 20.0;
             self.jim_vx = 220.0;
             if self.jim_invuln_timer <= 0.0 {
-                self.jim_cord_hp = (self.jim_cord_hp - 17).max(0);
+                self.jim_cord_hp = (self.jim_cord_hp - (17.0 * self.pace) as i32).max(0);
                 self.jim_invuln_timer = 0.6;
                 events.push(GameEvent::PlayerHurt);
             }
@@ -255,7 +258,7 @@ impl SnotAProblemState {
             self.jim_x = self.right_wall_x - 20.0;
             self.jim_vx = -220.0;
             if self.jim_invuln_timer <= 0.0 {
-                self.jim_cord_hp = (self.jim_cord_hp - 17).max(0);
+                self.jim_cord_hp = (self.jim_cord_hp - (17.0 * self.pace) as i32).max(0);
                 self.jim_invuln_timer = 0.6;
                 events.push(GameEvent::PlayerHurt);
             }
@@ -266,7 +269,7 @@ impl SnotAProblemState {
             self.jim_vy = -340.0;
             self.monster_bite_timer = 0.35;
             if self.jim_invuln_timer <= 0.0 {
-                self.jim_cord_hp = (self.jim_cord_hp - 13).max(0);
+                self.jim_cord_hp = (self.jim_cord_hp - (13.0 * self.pace) as i32).max(0);
                 self.jim_invuln_timer = 0.65;
                 events.push(GameEvent::PlayerHurt);
             }

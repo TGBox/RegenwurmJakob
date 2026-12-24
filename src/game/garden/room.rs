@@ -1,7 +1,7 @@
 //! Room data for "Jakobs Garten", parsed from the plain-text maps in `rooms/`.
 //!
 //! Map legend: `#` soil, `:` loose soil (diggable), `^` thorns, `S` spawn, `X` exit burrow, `c` checkpoint mushroom,
-//! `o` dewdrop, `k` beetle, `M` mole chase, `a`/`b` pressure pebbles, `A`/`B` matching root gates, `.` air.
+//! `o` dewdrop, `k` beetle, `p` trampoline, `w` blowing flower, `=` crust, `~` water, `M` mole chase, `a`/`b` pressure pebbles, `A`/`B` matching root gates, `.` air.
 
 use thiserror::Error;
 
@@ -9,6 +9,8 @@ use super::super::math::{Rect, Vec2};
 
 pub const TILE: f32 = 16.0;
 pub const ROOM_ROWS: usize = 22;
+/// How many tiles a blowing flower's wind reaches upwards, its own included.
+const WIND_ROWS: i32 = 10;
 /// Height of a pressure pebble above the floor.
 const PLATE_HEIGHT: f32 = 4.0;
 
@@ -16,7 +18,7 @@ const PLATE_HEIGHT: f32 = 4.0;
 pub const ROOM_DIR: &str = "src/game/garden/rooms";
 
 /// Built-in rooms in play order: file name and embedded map.
-const ROOM_SOURCES: [(&str, &str); 16] = [
+const ROOM_SOURCES: [(&str, &str); 23] = [
     ("1_schalter.txt", include_str!("rooms/1_schalter.txt")),
     ("2_trittstufe.txt", include_str!("rooms/2_trittstufe.txt")),
     ("3_koeder.txt", include_str!("rooms/3_koeder.txt")),
@@ -47,6 +49,25 @@ const ROOM_SOURCES: [(&str, &str); 16] = [
     (
         "16_maulwurf_zurueck.txt",
         include_str!("rooms/16_maulwurf_zurueck.txt"),
+    ),
+    ("17_pusteblume.txt", include_str!("rooms/17_pusteblume.txt")),
+    (
+        "18_windbruecke.txt",
+        include_str!("rooms/18_windbruecke.txt"),
+    ),
+    (
+        "19_fliegender_koeder.txt",
+        include_str!("rooms/19_fliegender_koeder.txt"),
+    ),
+    (
+        "20_luft_wasser_erde.txt",
+        include_str!("rooms/20_luft_wasser_erde.txt"),
+    ),
+    ("21_dachboden.txt", include_str!("rooms/21_dachboden.txt")),
+    ("22_schleuse.txt", include_str!("rooms/22_schleuse.txt")),
+    (
+        "23_maulwurf_fliegt.txt",
+        include_str!("rooms/23_maulwurf_fliegt.txt"),
     ),
 ];
 
@@ -140,11 +161,15 @@ pub struct Room {
     pub gates: Vec<Gate>,
     pub mushrooms: Vec<Mushroom>,
     pub bouncers: Vec<Bouncer>,
+    /// Places of the blowing flowers.
+    pub blowers: Vec<Rect>,
     pub dewdrops: Vec<Dewdrop>,
     pub beetle_spawns: Vec<Vec2>,
     pub hints: Vec<Hint>,
     /// Whether a mole hunts Jakob through this room.
     pub has_mole: bool,
+    /// How much faster than usual this mole is.
+    pub mole_pace: f32,
 }
 
 impl Room {
@@ -179,16 +204,19 @@ impl Room {
             gates: Vec::new(),
             mushrooms: Vec::new(),
             bouncers: Vec::new(),
+            blowers: Vec::new(),
             dewdrops: Vec::new(),
             beetle_spawns: Vec::new(),
             hints: Vec::new(),
             has_mole: false,
+            mole_pace: 1.0,
         }
     }
 
     pub fn parse(source: &str) -> Result<Self, RoomError> {
         let mut title = None;
         let mut hints = Vec::new();
+        let mut mole_pace = 1.0;
         let mut rows: Vec<Vec<char>> = Vec::new();
         let mut in_map = false;
         for line in source.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
@@ -198,6 +226,13 @@ impl Room {
                 in_map = true;
             } else if let Some(text) = line.strip_prefix("title:") {
                 title = Some(text.trim().to_owned());
+            } else if let Some(pace) = line.strip_prefix("mole:") {
+                mole_pace = pace
+                    .trim()
+                    .parse()
+                    .ok()
+                    .filter(|pace| (0.1..=3.0).contains(pace))
+                    .ok_or_else(|| RoomError::Header(line.to_owned()))?;
             } else if let Some(text) = line.strip_prefix("hint:") {
                 hints.push(parse_hint(text).ok_or_else(|| RoomError::Header(line.to_owned()))?);
             } else {
@@ -216,6 +251,7 @@ impl Room {
         let mut gates: Vec<Gate> = Vec::new();
         let (mut mushrooms, mut dewdrops, mut beetle_spawns) = (vec![], vec![], vec![]);
         let mut bouncers: Vec<Bouncer> = Vec::new();
+        let mut blowers: Vec<Rect> = Vec::new();
 
         for (row, chars) in rows.iter().enumerate() {
             if chars.len() != cols {
@@ -241,6 +277,10 @@ impl Room {
                             rect: Rect::new(x, y, TILE, TILE),
                             squash: 0.0,
                         }),
+                    },
+                    'w' => match blowers.iter_mut().find(|b| b.y == y && b.right() == x) {
+                        Some(blower) => blower.w += TILE,
+                        None => blowers.push(Rect::new(x, y, TILE, TILE)),
                     },
                     'S' => spawn = Some(feet),
                     'X' => exit = Some(Rect::new(x, y - TILE, TILE, 2.0 * TILE)),
@@ -296,10 +336,12 @@ impl Room {
             gates,
             mushrooms,
             bouncers,
+            blowers,
             dewdrops,
             beetle_spawns,
             hints,
             has_mole,
+            mole_pace,
         })
     }
 
@@ -398,6 +440,27 @@ impl Room {
             Rect::new(rect.x + 3.0, rect.y, rect.w - 6.0, rect.h - 5.0),
             Tile::Water,
         )
+    }
+
+    /// Column of air above a flower, up to whatever blocks it.
+    pub fn wind(&self, blower: Rect) -> Rect {
+        let mut top = blower.y;
+        for _ in 1..WIND_ROWS {
+            if self.blocks(Rect::new(blower.x, top - TILE, blower.w, TILE)) {
+                break;
+            }
+            top -= TILE;
+        }
+        Rect::new(blower.x, top, blower.w, blower.bottom() - top)
+    }
+
+    /// Upper end of the wind that blows at a body standing at this point.
+    pub fn wind_top(&self, feet: Vec2) -> Option<f32> {
+        self.blowers
+            .iter()
+            .filter(|b| (b.x..b.right()).contains(&feet.x) && feet.y <= b.bottom() + 1.0)
+            .map(|&b| self.wind(b).y)
+            .find(|top| feet.y > *top)
     }
 
     /// The trampoline a falling body has just landed on.

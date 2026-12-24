@@ -116,6 +116,15 @@ static S bouncer(V p){float q=A?.62f:1.f;V st=v(.96f,.80f,.62f);S s=M(bone(p,P(0
  V c=mixv(v(1.15f,.22f,.16f),v(1.2f,.86f,.42f),cl(sinf(an*8)*5+.5f,0,1));S t=M(cap,c,2.2f);t.d+=.016f*sinf(an*8);s=U(s,t);
  s=U(s,M(torus(p,P(0,9*q,0),v(0,1,0),18.6f*(A?1.08f:1)/U_,2.4f/U_),v(1.2f,.92f,.60f),1.6f));
  s=two(s,p,P(14.5f,15*q,0),6.2f,4.4f,v(1,A?.8f:.35f,0),v(.2f,.55f,.2f),v(1.15f,.40f,.20f),A?.05f:.22f);return s;}
-typedef S(*Fn)(V);static const Fn F[]={gnome,tub,pull,outhouse,sock,pants,foam,jelly,mallet,tongue,beetle,shroomlet,dew,mole,wormhead,segment,sprout,spores,potato,clod,walleye,rocket,soup,coil,barrel,links,mine,fang,plank,board,scrap,gums,pebble,thorn,hole,junk,bloom,braid,trumpet,sound,paper,puddle,cabin,wheel,drain,toilet,cabbage,dentures,lid,bouncer};
+// Flower that blows upwards with fat cheeks (A: 0-2 breath); A 3 is one of its flying seeds.
+static S blower(V p){if(A==3){S s=M(bone(p,P(0,-7,0),P(0,3,0),.7f/U_,.7f/U_),v(.62f,.44f,.24f),.4f);s=U(s,M(ell(p,P(0,-8,0),P(1.7f,3.2f,1.7f)),v(.46f,.28f,.14f),1.f));
+  for(int i=0;i<7;i++){float a=(i-3)*.42f;s=U(s,M(bone(p,P(0,3,0),P(sinf(a)*8.4f,3+cosf(a)*7.4f,(i%3-1)*2.f),.75f/U_,.55f/U_),v(1.2f,1.2f,1.25f),1.4f));}return s;}
+ float puff=A==1?1.22f:A==2?1.08f:1.f,b=A==1?1.5f:0;V g=v(.34f,.62f,.20f),c=v(1.1f,.58f,.84f);S s=M(bone(p,P(0,0,0),P(0,8,0),5.f/U_,4.f/U_),g,.5f);
+ for(int i=-1;i<=1;i+=2)s=U(s,M(ell(rotx(sub(p,P(4,3,i*11)),i*.35f),P(0,0,0),P(5,1.8f,8)),mul(g,.85f+.2f*sinf(p.z*60)),.8f));
+ for(int i=0;i<10;i++){float a=i*.628f+.31f;V d=P(cosf(a),0,sinf(a));S t=M(bone(p,add(P(0,10,0),mul(d,9)),add(P(0,17+b,0),mul(d,21)),3.4f/U_,4.6f/U_),mixv(v(1.25f,.50f,.10f),v(1.3f,.98f,.30f),cl((len(v(p.x,0,p.z))*U_-9)/12,0,1)),1.1f);s=U(s,t);}
+ S f=M(ell(p,P(0,17,0),P(12,12.5f,12.5f)),c,1.2f);for(int i=-1;i<=1;i+=2)f=B(f,sph(p,P(7,14.5f,i*8.6f),6.6f*puff/U_),mixv(c,v(1.3f,.34f,.46f),A==1?.6f:.3f),1.6f,.05f);
+ f=B(f,torus(p,P(0,30+b,0),v(0,1,0),4.8f/U_,2.8f/U_),v(1.25f,.26f,.32f),1.8f,.05f);float m=bone(p,P(0,25,0),P(0,39,0),3.6f/U_,4.8f/U_);if(-m>f.d)f=M(-m,v(.20f,.03f,.08f),.2f);
+ s=U(s,f);return two(s,p,P(10.2f,23.5f,0),5.6f,5.f,v(1.f,.55f,0),v(.16f,.42f,.85f),c,A==1?.42f:.12f);}
+typedef S(*Fn)(V);static const Fn F[]={gnome,tub,pull,outhouse,sock,pants,foam,jelly,mallet,tongue,beetle,shroomlet,dew,mole,wormhead,segment,sprout,spores,potato,clod,walleye,rocket,soup,coil,barrel,links,mine,fang,plank,board,scrap,gums,pebble,thorn,hole,junk,bloom,braid,trumpet,sound,paper,puddle,cabin,wheel,drain,toilet,cabbage,dentures,lid,bouncer,blower};
 S scene(V p){S s=F[KIND](p);if(KIND!=9&&(KIND<2||KIND==3||KIND==6||KIND==7||KIND==10||KIND==11))s.d=smax(s.d,-p.y-1/U_,.01f);s.d*=.8f;return s;}
 int main(int c,char**a){int W,H,n=0;float cy,yaw,z=atof(a[2]);while(scanf("%d %d %f %d %d %f %f",&KIND,&A,&T,&W,&H,&cy,&yaw)==7){char out[600];snprintf(out,600,"%s%03d",a[1],n++);render(out,W*z,H*z,0,cy/U_,U_*z,yaw,KIND==9?0:.08f);}return 0;}

@@ -8,6 +8,8 @@ use super::player::Facing;
 const MOLD_SPORE_TRIGGER_RANGE: f32 = 120.0;
 /// Shooters visibly wind up for this long before every shot (seconds).
 pub const SHOT_WINDUP: f32 = 0.3;
+/// Time between two pounces.
+pub const POUNCE_PAUSE: f32 = 2.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectileKind {
@@ -159,6 +161,19 @@ impl Enemy {
             EnemyKind::MoldSpore => Some((MOLD_SPORE_TRIGGER_RANGE, 2.6)),
             _ => None,
         }
+    }
+
+    /// Whether it jumps at a Jakob who tries to leap over it.
+    pub fn pounces(&self) -> bool {
+        matches!(self.kind, EnemyKind::GuardDog | EnemyKind::LabMutant)
+    }
+
+    /// Progress of a pounce: below zero while it crouches, then `0.0..1.0` in the air.
+    pub fn pounce(&self) -> Option<f32> {
+        const WINDUP: f32 = 0.17;
+        const FLIGHT: f32 = 0.55;
+        let since = POUNCE_PAUSE - self.attack_cooldown - WINDUP;
+        (self.pounces() && (-WINDUP..FLIGHT).contains(&since)).then_some(since / FLIGHT)
     }
 
     /// Where shots and head attacks hit: the visible figure, larger than the touching body.

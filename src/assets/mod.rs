@@ -119,6 +119,7 @@ impl AssetManager {
                 GameEvent::Splash => SoundKey::Splash,
                 GameEvent::Flushed => SoundKey::Flush,
                 GameEvent::TrumpetBlast => SoundKey::TrumpetBlast,
+                GameEvent::WindGust => SoundKey::Gust,
                 GameEvent::RaceFinished => SoundKey::GroovyFanfare,
                 GameEvent::Sneeze => SoundKey::Sneeze,
                 GameEvent::SubBump => SoundKey::SubBump,

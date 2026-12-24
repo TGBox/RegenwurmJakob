@@ -200,6 +200,52 @@ impl Bot {
         );
     }
 
+    /// Steers the front half into the wind and hovers at its end.
+    fn fly_up(&mut self, col: f32) {
+        self.fly(col, |bot| {
+            !bot.g.worm.on_ground && bot.g.worm.vel.y.abs() < 12.0
+        });
+    }
+
+    fn jump_into_wind(&mut self, col: f32) {
+        self.tick(&InputState {
+            jump_pressed: true,
+            jump_held: true,
+            ..Default::default()
+        });
+        self.fly_up(col);
+    }
+
+    /// Lets the wind go and lands at another column.
+    fn fly_to(&mut self, col: f32) {
+        self.fly(col, |bot| bot.g.worm.on_ground);
+    }
+
+    fn fly(&mut self, col: f32, done: impl Fn(&Self) -> bool) {
+        for tick in 0..900 {
+            let input = self.walking(col * TILE);
+            self.tick(&input);
+            let near = (self.g.worm.feet.x - col * TILE).abs() < 5.0;
+            if tick > 60 && near && done(self) {
+                return;
+            }
+        }
+        panic!(
+            "flight to {col} ended at col {:.1}, row {:.1}, {} deaths",
+            self.g.worm.feet.x / TILE,
+            self.g.worm.feet.y / TILE,
+            self.g.deaths
+        );
+    }
+
+    /// Rides the rear half up in the wind until both hover.
+    fn take_the_lift(&mut self, flower: f32) {
+        self.walk_to(flower);
+        self.drop_tail();
+        self.wait(2.0);
+        assert!(self.g.worm.on_tail, "{:?}", self.g.worm.feet);
+    }
+
     /// Jumps on the floating rear half, wherever it is by now.
     fn board(&mut self) {
         for tick in 0..600 {
@@ -873,6 +919,7 @@ fn dewdrop_is_reachable(index: usize, drop: usize) -> bool {
                         vel: Vec2::zero(),
                         on_ground: true,
                         squash: 0.0,
+                        in_wind: false,
                     });
                     bot.g.worm.feet.y -= TAIL_SIZE.y;
                 }
@@ -1188,7 +1235,14 @@ fn test_bots_solve_every_room_on_easy_and_hard() {
         test_bot_solves_room_thirteen_up_the_tower();
         test_bot_solves_room_fourteen_over_thin_ground();
         test_bot_solves_room_fifteen_down_the_river();
-        test_bot_escapes_the_mole_in_the_last_room();
+        test_bot_escapes_the_mole_in_room_sixteen();
+        test_bot_solves_room_seventeen_with_the_flower();
+        test_bot_solves_room_eighteen_from_wind_to_wind();
+        test_bot_solves_room_nineteen_with_the_flying_bait();
+        test_bot_solves_room_twenty_with_all_elements();
+        test_bot_solves_room_twenty_one_up_to_the_attic();
+        test_bot_solves_room_twenty_two_through_the_locks();
+        test_bot_escapes_the_mole_in_room_twenty_three();
     }
 }
 
@@ -1461,8 +1515,8 @@ fn test_bot_solves_room_fifteen_down_the_river() {
 }
 
 #[test]
-fn test_bot_escapes_the_mole_in_the_last_room() {
-    let mut bot = Bot::in_room(ROOM_COUNT - 1);
+fn test_bot_escapes_the_mole_in_room_sixteen() {
+    let mut bot = Bot::in_room(15);
     bot.walk_to(18.0);
     bot.bounce_to(22.0, 27.0);
     bot.walk_to(37.0);
@@ -1477,4 +1531,322 @@ fn test_bot_escapes_the_mole_in_the_last_room() {
     bot.jump_to(79.5);
     bot.enter_exit();
     bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_seventeen_with_the_flower() {
+    let mut bot = Bot::in_room(16);
+    bot.walk_to(7.0);
+    bot.throw(false);
+    bot.fly_up(15.0);
+    bot.fly_to(20.0);
+    bot.walk_to(29.0);
+    bot.regrow();
+    bot.walk_to(33.0);
+    bot.throw(true);
+    bot.wait(0.8);
+    assert!(bot.plate_pressed(0), "tail at {:?}", bot.g.tail);
+    bot.walk_to(35.0);
+    bot.fly_up(37.0);
+    bot.fly_to(40.0);
+    bot.walk_to(57.0);
+    bot.regrow();
+    bot.take_the_lift(63.0);
+    bot.jump_to(69.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_eighteen_from_wind_to_wind() {
+    let mut bot = Bot::in_room(17);
+    bot.walk_to(15.0);
+    bot.wait(0.5);
+    bot.throw(false);
+    bot.fly_up(15.0);
+    bot.fly_to(23.0);
+    bot.walk_to(35.0);
+    for flower in [40.0, 45.0, 50.0] {
+        bot.fly_up(flower);
+    }
+    bot.fly_to(55.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_nineteen_with_the_flying_bait() {
+    let mut bot = Bot::in_room(18);
+    bot.take_the_lift(18.0);
+    bot.jump_to(14.0);
+    bot.wait_until("the beetle waits on the pebble", |g| {
+        g.room.plates[0].pressed
+    });
+    bot.jump_to(30.0);
+    bot.walk_to(41.0);
+    bot.regrow();
+    bot.take_the_lift(48.0);
+    bot.jump_to(55.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_twenty_with_all_elements() {
+    let mut bot = Bot::in_room(19);
+    bot.walk_to(7.0);
+    bot.bounce_to(11.0, 17.0);
+    bot.walk_to(23.0);
+    bot.wait(0.8);
+    bot.throw(false);
+    bot.fly_up(23.0);
+    bot.fly_to(28.0);
+    bot.walk_to(34.5);
+    bot.regrow();
+    bot.throw(false);
+    bot.walk_to(37.2);
+    bot.board();
+    bot.ride_to(50.5);
+    bot.jump_to(57.0);
+    bot.regrow();
+    bot.take_the_lift(65.0);
+    bot.jump_to(61.0);
+    bot.wait_until("the beetle waits on the pebble", |g| {
+        g.room.plates[0].pressed
+    });
+    bot.jump_to(78.0);
+    bot.walk_to(89.0);
+    bot.jump_into_wind(95.0);
+    bot.fly_to(102.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_twenty_one_up_to_the_attic() {
+    let mut bot = Bot::in_room(20);
+    bot.throw(false);
+    bot.fly_up(9.0);
+    bot.fly_to(13.0);
+    bot.fly_up(20.0);
+    bot.fly_to(24.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_solves_room_twenty_two_through_the_locks() {
+    let mut bot = Bot::in_room(21);
+    bot.walk_to(9.0);
+    bot.throw(false);
+    bot.walk_to(11.2);
+    bot.board();
+    bot.ride_to(31.5);
+    bot.jump_to(36.0);
+    bot.walk_to(40.0);
+    bot.wait_until("the raft is through the first lock", |g| {
+        g.tail.as_ref().is_some_and(|t| t.feet.x > 42.0 * TILE)
+    });
+    bot.walk_to(44.0);
+    bot.wait_until("the raft is below", |g| {
+        g.tail.as_ref().is_some_and(|t| t.feet.x > 46.0 * TILE)
+    });
+    bot.board();
+    bot.ride_to(51.5);
+    bot.jump_to(56.0);
+    bot.wait_until("the raft is through the second lock", |g| {
+        g.tail.as_ref().is_some_and(|t| t.feet.x > 64.0 * TILE)
+    });
+    bot.walk_to(66.0);
+    bot.wait_until("the raft is below", |g| {
+        g.tail.as_ref().is_some_and(|t| t.feet.x > 68.0 * TILE)
+    });
+    bot.board();
+    bot.ride_to(70.5);
+    bot.jump_to(76.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_bot_escapes_the_mole_in_room_twenty_three() {
+    let mut bot = Bot::in_room(22);
+    bot.walk_to(16.0);
+    bot.drop_tail();
+    bot.fly_up(23.0);
+    bot.fly_to(27.0);
+    bot.walk_to(42.0);
+    bot.jump_into_wind(48.0);
+    bot.fly_to(56.0);
+    bot.walk_to(76.0);
+    bot.fly_up(78.0);
+    bot.fly_to(82.0);
+    bot.enter_exit();
+    bot.assert_cleared();
+}
+
+#[test]
+fn test_rear_half_on_another_floor_does_not_keep_the_wind_off() {
+    let mut bot = Bot::in_room(20);
+    bot.g.worm.whole = false;
+    bot.g.worm.feet = Vec2::new(20.0 * TILE, 9.0 * TILE);
+    bot.g.tail = Some(Tail {
+        feet: Vec2::new(20.0 * TILE, 18.0 * TILE),
+        vel: Vec2::zero(),
+        on_ground: true,
+        squash: 0.0,
+        in_wind: false,
+    });
+    bot.wait(1.0);
+    assert!(bot.g.worm.feet.y < 4.0 * TILE, "{:?}", bot.g.worm.feet);
+}
+
+#[test]
+fn test_room_can_set_the_pace_of_its_mole() {
+    let slow = GardenState::at_room(15).mole_speed();
+    assert!(GardenState::at_room(22).mole_speed() > slow * 1.5);
+    let source = include_str!("rooms/23_maulwurf_fliegt.txt");
+    for broken in ["mole: schnell", "mole: 0", "mole: NaN"] {
+        let map = source.replace("mole: 1.6", broken);
+        assert!(matches!(Room::parse(&map), Err(room::RoomError::Header(_))));
+    }
+}
+
+#[test]
+fn test_wind_is_heard_once_for_each_half() {
+    let mut bot = Bot::in_room(16);
+    bot.walk_to(7.0);
+    bot.throw(false);
+    bot.events.clear();
+    bot.fly_up(15.0);
+    bot.wait(3.0);
+    let gusts = |bot: &Bot| {
+        let gust = |e: &&GameEvent| **e == GameEvent::WindGust;
+        bot.events.iter().filter(gust).count()
+    };
+    assert_eq!(gusts(&bot), 1, "hovering stays quiet");
+    let mut bot = Bot::in_room(16);
+    bot.walk_to(15.0);
+    assert_eq!(gusts(&bot), 0, "the whole worm feels nothing");
+    bot.drop_tail();
+    bot.wait(2.0);
+    assert!((1..=2).contains(&gusts(&bot)), "{}", gusts(&bot));
+}
+
+/// Random play from one state that remembers one state for each place. Tells whether `done` came
+/// true on the way.
+fn wander(
+    start: &GardenState,
+    tries: u32,
+    seed: u32,
+    done: impl Fn(&GardenState) -> bool,
+) -> (bool, Vec<GardenState>) {
+    let place = |g: &GardenState| {
+        let feet = g.worm.feet;
+        let (col, row) = ((feet.x / TILE) as i32, (feet.y / TILE) as i32);
+        (col, row, g.worm.whole)
+    };
+    let mut rng = seed;
+    let mut random = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        rng >> 4
+    };
+    let mut known = std::collections::BTreeMap::from([(place(start), start.clone())]);
+    let mut events = Vec::new();
+    for _ in 0..tries {
+        let pick = random() as usize % known.len();
+        let mut g = known.values().nth(pick).unwrap().clone();
+        let deaths = g.deaths;
+        let mut input = InputState::default();
+        for step in 0..200 {
+            input.jump_pressed = false;
+            input.shoot_pressed = false;
+            if step % 20 == 0 {
+                let r = random();
+                let (jump, throw) = (r & 0x180 != 0, r & 0xE00 == 0);
+                input = InputState {
+                    down: true,
+                    ..Default::default()
+                };
+                if r & 0x7000 != 0 {
+                    input = InputState {
+                        right: r & 3 < 2,
+                        left: r & 3 == 2,
+                        up: r & 0x10 == 0,
+                        down: r & 0x60 == 0,
+                        jump_pressed: jump,
+                        jump_held: jump,
+                        shoot_pressed: throw,
+                        shoot_held: throw,
+                        ..Default::default()
+                    };
+                }
+            }
+            g.step(DT, &input, &mut events);
+            events.clear();
+            if done(&g) {
+                return (true, Vec::new());
+            }
+            if g.deaths > deaths || g.clear_timer > 0.0 {
+                break;
+            }
+            assert!(!g.room.blocks(g.worm.rect()), "in the soil: {:?}", g.worm);
+            if step % 10 == 0 && g.worm.on_ground {
+                g.effects = EffectsState::new();
+                known.entry(place(&g)).or_insert_with(|| g.clone());
+            }
+        }
+    }
+    (false, known.into_values().collect())
+}
+
+#[test]
+fn test_jakob_never_gets_stuck() {
+    for index in 0..ROOM_COUNT {
+        let fresh = GardenState::at_room(index);
+        let mut homes = vec![fresh.room.spawn];
+        homes.extend(fresh.room.mushrooms.iter().map(|m| m.feet));
+        for (i, &home) in homes.iter().enumerate() {
+            let mut start = fresh.clone();
+            start.worm.feet = home;
+            for g in wander(&start, 700, 77 + i as u32, |_| false).1 {
+                let deaths = g.deaths;
+                // Back at a mushroom, at the exit or dead: the game goes on.
+                let out = |g: &GardenState| {
+                    let near = |h: &Vec2| h.distance(g.worm.feet) < 2.0 * TILE;
+                    g.deaths > deaths || g.clear_timer > 0.0 || homes.iter().any(near)
+                };
+                // Out of the shaft of room eight only a dropped rear half helps, which has a
+                // test of its own.
+                let in_shaft = index == 7 && g.worm.feet.y > 17.0 * TILE;
+                let free =
+                    out(&g) || in_shaft || (1..5).any(|k| wander(&g, 400 * k * k, 991 * k, out).0);
+                assert!(free, "room {}: {:?}, {:?}", index + 1, g.worm, g.tail);
+            }
+        }
+    }
+}
+
+#[test]
+fn test_lift_never_pushes_jakobs_head_into_the_ceiling() {
+    let mut bot = Bot::in_room(20);
+    bot.g.worm.whole = false;
+    // Right below the ceiling, with the rear half rising from underneath.
+    for gap in 0..14 {
+        bot.g.worm.feet = Vec2::new(20.5 * TILE, 46.1);
+        bot.g.worm.vel = Vec2::zero();
+        bot.g.worm.on_ground = false;
+        bot.g.tail = Some(Tail {
+            feet: Vec2::new(20.4 * TILE, 57.0 + gap as f32 * 0.5),
+            vel: Vec2::new(0.0, -67.0),
+            on_ground: true,
+            squash: 0.0,
+            in_wind: true,
+        });
+        bot.wait(0.5);
+        assert!(!bot.g.room.blocks(bot.g.worm.rect()), "{:?}", bot.g.worm);
+        bot.walk_to(24.0);
+    }
 }

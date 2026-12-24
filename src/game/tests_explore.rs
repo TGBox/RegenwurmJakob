@@ -5,7 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use super::constants::FIXED_DT;
+use super::constants::{FIXED_DT, PLAYER_HEIGHT};
+use super::entities::{Enemy, EnemyKind};
 use super::level::{PlatformKind, StageId};
 use super::math::Vec2;
 use super::population::CEILING_Y;
@@ -561,8 +562,9 @@ fn test_jakob_can_swing_from_hook_to_hook() {
 }
 
 /// Plays the duel by simply going for Sepp with the head; every start is a little different.
-fn wins_duel(round: u8, start: u32, fights: bool) -> bool {
+fn wins_duel(round: u8, start: u32, fights: bool, difficulty: Difficulty) -> bool {
     let mut duel = super::snot_a_problem::SnotAProblemState::new();
+    duel.pace = difficulty.enemy_pace();
     duel.reset_round(round);
     let mut events = Vec::new();
     for step in 0..120 * 120 {
@@ -585,18 +587,26 @@ fn wins_duel(round: u8, start: u32, fights: bool) -> bool {
 
 #[test]
 fn test_duel_is_won_by_fighting_and_gets_harder() {
-    let wins = |round| (0..60).filter(|i| wins_duel(round, i * 2, true)).count();
+    let wins = |round| {
+        (0..60)
+            .filter(|i| wins_duel(round, i * 2, true, Difficulty::Normal))
+            .count()
+    };
     let won = [1, 2, 3].map(wins);
     assert!(won[0] > 50 && won[2] > 25 && won[2] <= won[0], "{won:?}");
     for round in 1..=3 {
-        assert!(!wins_duel(round, 0, false), "round {round} wins itself");
+        assert!(
+            !wins_duel(round, 0, false, Difficulty::Normal),
+            "round {round} wins itself"
+        );
     }
 }
 
 /// Lead of Jakob over the toaster at the finish. A careful driver collects turbos and dodges.
-fn race_lead(start_x: f32, careful: bool) -> f32 {
+fn race_lead(start_x: f32, careful: bool, difficulty: Difficulty) -> f32 {
     use super::andy_asteroids::{AndyAsteroidsState, TunnelObstacleKind};
     let mut race = AndyAsteroidsState::new();
+    race.pace = difficulty.enemy_pace();
     race.jim_x = start_x;
     let mut events = Vec::new();
     let mut input = InputState::default();
@@ -639,7 +649,7 @@ fn race_lead(start_x: f32, careful: bool) -> f32 {
 #[test]
 fn test_race_is_won_by_collecting_turbos_and_stays_close() {
     let leads: Vec<_> = (0..20)
-        .map(|i| race_lead(i as f32 * 0.02 - 0.2, true))
+        .map(|i| race_lead(i as f32 * 0.02 - 0.2, true, Difficulty::Normal))
         .collect();
     assert!(
         leads.iter().filter(|lead| **lead > 0.0).count() >= 18,
@@ -647,5 +657,162 @@ fn test_race_is_won_by_collecting_turbos_and_stays_close() {
     );
     let average = leads.iter().sum::<f32>() / leads.len() as f32;
     assert!(average < 650.0, "no race any more: {average}");
-    assert!(race_lead(0.0, false) < -300.0, "wins itself");
+    assert!(
+        race_lead(0.0, false, Difficulty::Normal) < -300.0,
+        "wins itself"
+    );
+}
+
+/// Runs to the right through every enemy of a stage without attacking: (enemies, passed, hits).
+fn run_past_enemies(stage: StageId) -> (u32, u32, u32) {
+    let mut start = GameState::new();
+    start.save_data.settings.difficulty = Difficulty::Normal;
+    start.start_stage(stage, false);
+    let (mut met, mut passed, mut hits) = (0, 0, 0);
+    let run = InputState {
+        right: true,
+        ..Default::default()
+    };
+    for (i, enemy) in start.level.enemies.iter().enumerate() {
+        let from = enemy.home_pos.x - 230.0;
+        let ground = start
+            .level
+            .platforms
+            .iter()
+            .map(|p| p.rect)
+            .filter(|r| r.y >= enemy.home_pos.y && r.x <= from)
+            .filter(|r| r.right() >= enemy.home_pos.x + 200.0)
+            .map(|r| r.y)
+            .reduce(f32::min);
+        let Some(ground) = ground else {
+            continue;
+        };
+        let mut state = start.clone();
+        state.player.pos = Vec2::new(from, ground - PLAYER_HEIGHT);
+        state.level.compactors.clear();
+        met += 1;
+        for _ in 0..360 {
+            let health = state.player.health;
+            state.step_fixed(FIXED_DT, &run);
+            hits += (state.player.health < health) as u32;
+            if state.player.health <= 0 {
+                break;
+            }
+            let enemy_x = state.level.enemies[i].pos.x.max(enemy.home_pos.x);
+            if state.player.pos.x > enemy_x + 120.0 {
+                passed += 1;
+                break;
+            }
+        }
+    }
+    (met, passed, hits)
+}
+
+#[test]
+fn test_running_through_enemies_does_not_pay() {
+    let (mut met, mut passed, mut hits) = (0, 0, 0);
+    for stage in [
+        StageId::NewJunkCity,
+        StageId::WhatTheHeck,
+        StageId::DownTheTubes,
+        StageId::LevelFive,
+        StageId::Buttville,
+        StageId::CompostCellar,
+    ] {
+        let run = run_past_enemies(stage);
+        println!("{stage:?}: {run:?}");
+        met += run.0;
+        passed += run.1;
+        hits += run.2;
+    }
+    assert!(met >= 60, "{met}");
+    assert!(passed * 3 < met, "{passed} of {met}");
+    assert!(hits * 2 > met * 3, "{hits} hits, {met} enemies");
+}
+
+/// Jakob next to a dog that stands still, on level ground.
+fn beside_a_dog() -> GameState {
+    let mut state = GameState::new();
+    state.save_data.settings.difficulty = Difficulty::Normal;
+    state.start_stage(StageId::NewJunkCity, false);
+    state.level.moving_platforms.clear();
+    let ground = state.player.pos.y + PLAYER_HEIGHT;
+    let at = Vec2::new(state.player.pos.x + 60.0, ground - 30.0);
+    state.level.enemies = vec![Enemy::new(1, EnemyKind::GuardDog, at, at.x, at.x)];
+    state
+}
+
+#[test]
+fn test_untouchable_jakob_cannot_walk_through_an_enemy_but_over_it() {
+    let mut state = beside_a_dog();
+    let dog_x = state.level.enemies[0].pos.x;
+    state.player.invuln_timer = 99.0;
+    let mut run = InputState {
+        right: true,
+        ..Default::default()
+    };
+    for _ in 0..120 {
+        state.step_fixed(FIXED_DT, &run);
+    }
+    assert!(state.player.pos.x < dog_x, "{}", state.player.pos.x);
+    run.jump_pressed = true;
+    run.jump_held = true;
+    state.step_fixed(FIXED_DT, &run);
+    run.jump_pressed = false;
+    for _ in 0..90 {
+        state.step_fixed(FIXED_DT, &run);
+    }
+    assert!(state.player.pos.x > dog_x + 40.0);
+    assert_eq!(state.player.health, 100);
+}
+
+#[test]
+fn test_dog_pounces_at_a_jumping_jakob_except_on_easy() {
+    for (difficulty, pounces) in [(Difficulty::Easy, false), (Difficulty::Normal, true)] {
+        let mut state = beside_a_dog();
+        state.save_data.settings.difficulty = difficulty;
+        state.level.enemies[0].attack_cooldown = 0.0;
+        let ground = state.level.enemies[0].pos.y;
+        let mut jump = InputState {
+            jump_pressed: true,
+            jump_held: true,
+            ..Default::default()
+        };
+        let mut highest = 0.0_f32;
+        for _ in 0..80 {
+            state.step_fixed(FIXED_DT, &jump);
+            jump.jump_pressed = false;
+            highest = highest.max(ground - state.level.enemies[0].pos.y);
+        }
+        assert_eq!(highest > 50.0, pounces, "{difficulty:?}: {highest}");
+    }
+}
+
+#[test]
+fn test_duel_and_race_get_harder_with_the_difficulty_but_stay_winnable() {
+    let duel = |difficulty| {
+        (0..60)
+            .filter(|i| wins_duel(3, i * 2, true, difficulty))
+            .count()
+    };
+    let race = |difficulty| {
+        (0..20)
+            .map(|i| race_lead(i as f32 * 0.02 - 0.2, true, difficulty))
+            .sum::<f32>()
+            / 20.0
+    };
+    let duels = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard].map(duel);
+    let races = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard].map(race);
+    assert!(duels[2] < duels[0] && duels[2] > 30, "{duels:?}");
+    assert!(races[2] < races[0] && races[2] > 0.0, "{races:?}");
+}
+
+#[test]
+fn test_bonus_stages_take_over_the_difficulty() {
+    let mut state = GameState::new();
+    state.save_data.settings.difficulty = Difficulty::Hard;
+    state.start_stage(StageId::AndyAsteroids, false);
+    state.start_stage(StageId::SnotAProblem, false);
+    let pace = Difficulty::Hard.enemy_pace();
+    assert_eq!((state.andy_race.pace, state.snot_duel.pace), (pace, pace));
 }

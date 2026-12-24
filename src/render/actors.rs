@@ -164,11 +164,17 @@ fn draw_animated_enemy(state: &GameState, enemy: &Enemy, assets: &AssetManager) 
         0.0
     };
     let wobble = (gone * 40.0).sin() * 0.25 * f32::from(!enemy.alive);
+    // Crouched before a pounce, long on the way up.
+    let stretch = match enemy.pounce() {
+        Some(t) if enemy.alive && t < 0.0 => -0.24,
+        Some(t) if enemy.alive => 0.16 * (1.0 - 2.0 * t).max(0.0),
+        _ => 0.0,
+    };
     let pose = Pose {
         flip: enemy.facing == Facing::Left,
         tint,
         rotation: slope - enemy.facing.sign() * gone * 9.0,
-        scale: (1.0 + wobble, 1.0 - wobble),
+        scale: (1.0 + wobble - stretch * 0.6, 1.0 - wobble + stretch),
     };
     let (at, anchor) = if enemy.alive {
         (at, anchor)

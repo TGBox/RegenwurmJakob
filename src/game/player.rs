@@ -1,10 +1,10 @@
 //! Player entity state, 8-way aiming, whip combat, swing pendulum, and health/ammo logic.
 
 use super::constants::{
-    HURT_DURATION, INVULN_DURATION, MAX_SUPER_HEALTH, PLASMA_REGEN_CAP, PLAYER_CROUCH_HEIGHT,
-    PLAYER_HEIGHT, PLAYER_WIDTH, RESPAWN_INVULN, START_HEALTH, START_LIVES, WHIP_ACTIVE_END,
-    WHIP_ACTIVE_START, WHIP_DURATION, WHIP_REACH, WHIP_SWING_DRAG, WHIP_SWING_GRAVITY,
-    WHIP_SWING_MAX_LEN, WHIP_SWING_MIN_LEN, WHIP_SWING_PUMP, WHIP_SWING_TOP,
+    HURT_DURATION, INVULN_DURATION, KNOCKBACK_X, KNOCKBACK_Y, MAX_SUPER_HEALTH, PLASMA_REGEN_CAP,
+    PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_WIDTH, RESPAWN_INVULN, START_HEALTH, START_LIVES,
+    WHIP_ACTIVE_END, WHIP_ACTIVE_START, WHIP_DURATION, WHIP_REACH, WHIP_SWING_DRAG,
+    WHIP_SWING_GRAVITY, WHIP_SWING_MAX_LEN, WHIP_SWING_MIN_LEN, WHIP_SWING_PUMP, WHIP_SWING_TOP,
 };
 use super::gadgets::Gadget;
 use super::math::{approach, Rect, Vec2};
@@ -375,7 +375,7 @@ impl Player {
         self.helicopter_active = false;
         self.whip_timer = 0.0;
         let dir = if knockback_dir >= 0.0 { 1.0 } else { -1.0 };
-        self.vel = Vec2::new(dir * 165.0, -230.0);
+        self.vel = Vec2::new(dir * KNOCKBACK_X, KNOCKBACK_Y);
         self.on_ground = false;
         self.scale_x = 1.28;
         self.scale_y = 0.75;

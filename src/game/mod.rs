@@ -114,6 +114,8 @@ pub enum GameEvent {
     SporesPuffed,
     Splash,
     TrumpetBlast,
+    /// A blowing flower lifts one half of the worm.
+    WindGust,
     Flushed,
     RaceFinished,
     /// The gullet draws breath and sneezes.
@@ -527,10 +529,12 @@ impl GameState {
                 population::populate(&mut self.level, self.save_data.settings.difficulty);
                 self.hills = terrain::raise_hills(&mut self.level);
                 self.decor = decor::place_decor(&self.level, &self.hills);
-                let share = self.save_data.settings.difficulty.boss_health_share();
+                let difficulty = self.save_data.settings.difficulty;
+                let share = difficulty.boss_health_share();
                 let boss = &mut self.level.initial_boss;
                 boss.max_hp = (boss.max_hp as f32 * share) as i32;
                 boss.hp = boss.max_hp;
+                boss.pace = difficulty.enemy_pace();
                 self.boss = boss.clone();
                 self.cow_finale = CowOrbitFinale::new();
                 self.camera = GameCamera::new(self.player.center());
@@ -547,11 +551,13 @@ impl GameState {
             StageId::AndyAsteroids => {
                 self.player.lives = prev_lives;
                 self.andy_race = AndyAsteroidsState::new();
+                self.andy_race.pace = self.save_data.settings.difficulty.enemy_pace();
                 self.screen = GameScreen::AndyAsteroids;
             }
             StageId::SnotAProblem => {
                 self.player.lives = prev_lives;
                 self.snot_duel = SnotAProblemState::new();
+                self.snot_duel.pace = self.save_data.settings.difficulty.enemy_pace();
                 self.screen = GameScreen::SnotAProblem;
             }
             StageId::Garden => {

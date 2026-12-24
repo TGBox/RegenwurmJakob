@@ -44,4 +44,22 @@ Diese Wege gehen auch die Bot-Tests in `../tests.rs`. Es gibt oft weitere.
 16. **Maulwurf, die Zweite:** Erster Pilz ganz, dann ablegen und klein über Kruste, Pilz und Wand.
     Nachwachsen lassen, Dornen wie in Raum 2, zum Schluss durch die helle Erde graben.
 
+17. **Die Pusteblume:** Hinterteil weg, dann hebt dich der Wind auf den Block. Nachwachsen lassen und
+    das Hinterteil steil in den Wind der zweiten Blume werfen, es landet auf dem Schalter. Auf der
+    dritten Blume `Runter` + `X`: Das Hinterteil trägt dich hoch, oben springst du von ihm ab.
+18. **Die Windbrücke:** Ganz auf die Kruste stellen, sie bricht. Hinterteil werfen und hochschweben.
+    Danach klein von Wind zu Wind, in jedem erst ganz nach oben tragen lassen.
+19. **Der fliegende Köder:** Auf der Blume `Runter` + `X`, oben nach links abspringen. Der Käfer will
+    zum schwebenden Hinterteil und bleibt auf dem Schalter stehen. Danach mit dem Aufzug über die Wand.
+20. **Luft, Wasser, Erde:** Mit dem Pilz auf den Block, Kruste brechen, klein hochschweben. Floß über
+    den See, Käfer wie in Raum 19 ködern und zum Schluss mit dem Wind über die Dornen.
+
+21. **Der Dachboden:** Hinterteil weg, mit der ersten Blume auf die Etage, mit der zweiten bis unters
+    Dach, dann nach rechts hinunter.
+22. **Die Schleuse:** Vom Floß auf den Steg springen und auf dem Schalter stehen bleiben, bis das Floß
+    unter dir durch das Tor getrieben ist. Dann vorlaufen und wieder aufspringen. Beim zweiten Steg
+    liegt der Schalter weit vor dem Tor, dort musst du länger warten.
+23. **Maulwurf, die Dritte:** Gleich zu Beginn das Hinterteil ablegen, es hält ihn auf. Danach klein
+    bleiben: mit dem Wind auf den Block, über die Dornen, durch den Gang und auf den letzten Block.
+
 Überall gilt: `Runter` halten lässt das Hinterteil nachwachsen, `R` startet den Raum neu.

@@ -358,7 +358,7 @@ fn test_picture_does_not_bob_with_every_jump() {
 }
 
 #[test]
-fn test_bosses_are_weaker_on_easy_only() {
+fn test_bosses_get_tougher_with_the_difficulty() {
     use super::save::Difficulty;
     let health = |difficulty| {
         let mut state = GameState::new();
@@ -372,7 +372,7 @@ fn test_bosses_are_weaker_on_easy_only() {
         state.boss.hp
     };
     let [easy, normal, hard] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard].map(health);
-    assert!(easy < normal && normal == hard);
+    assert!(easy < normal && normal < hard);
 }
 
 #[test]
@@ -581,14 +581,14 @@ fn test_chuck_boss_phases_defeat_and_cow_finale_level_clear() {
     assert_eq!(state.boss.phase, BossPhase::Phase1);
 
     // Damage through Phase 2 & Phase 3.
-    assert!(!state.boss.take_damage(45));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 2));
     assert_eq!(state.boss.phase, BossPhase::Phase2);
-    assert!(!state.boss.take_damage(30));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 3));
     assert_eq!(state.boss.phase, BossPhase::Phase3);
 
     // Final blow defeats Chuck -> triggers explosions -> CowOrbitFinale -> LevelClear.
     let mut projs = Vec::new();
-    assert!(state.boss.take_damage(30));
+    assert!(state.boss.take_damage(state.boss.max_hp));
     assert_eq!(state.boss.phase, BossPhase::Defeated);
 
     let mut saw_finale = false;
@@ -1050,11 +1050,11 @@ fn test_what_the_heck_level_snowman_fireballs_and_evil_the_cat() {
     );
     state.step_fixed(FIXED_DT, &InputState::default());
     assert!(state.boss.active);
-    assert!(!state.boss.take_damage(55));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 2));
     assert_eq!(state.boss.phase, BossPhase::Phase2);
-    assert!(!state.boss.take_damage(35));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 3));
     assert_eq!(state.boss.phase, BossPhase::Phase3);
-    assert!(state.boss.take_damage(35));
+    assert!(state.boss.take_damage(state.boss.max_hp));
     assert_eq!(state.boss.phase, BossPhase::Defeated);
 }
 
@@ -1359,11 +1359,11 @@ fn test_mecha_feline_boss_phases_torpedoes_and_defeat() {
         .any(|p| p.kind == ProjectileKind::Torpedo));
 
     // Phase transitions -> defeat -> Cow Orbit finale -> LevelClear.
-    assert!(!state.boss.take_damage(60));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 2));
     assert_eq!(state.boss.phase, BossPhase::Phase2);
-    assert!(!state.boss.take_damage(40));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 3));
     assert_eq!(state.boss.phase, BossPhase::Phase3);
-    assert!(state.boss.take_damage(60));
+    assert!(state.boss.take_damage(state.boss.max_hp));
     assert_eq!(state.boss.phase, BossPhase::Defeated);
 
     step_seconds(&mut state, 4.8, &InputState::default());

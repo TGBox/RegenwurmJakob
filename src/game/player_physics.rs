@@ -214,8 +214,9 @@ impl GameState {
     }
 
     pub(super) fn update_submarine_physics(&mut self, dt: f32, move_x: i8, move_y: i8) {
+        let pace = self.save_data.settings.difficulty.enemy_pace();
         self.player.sub_wall_cooldown = (self.player.sub_wall_cooldown - dt).max(0.0);
-        self.player.sub_oxygen = (self.player.sub_oxygen - 6.5 * dt).max(0.0);
+        self.player.sub_oxygen = (self.player.sub_oxygen - 6.5 * pace * dt).max(0.0);
         if self.player.sub_oxygen <= 0.0 || self.player.sub_hull <= 0.0 {
             self.player.health = 0;
             return;
@@ -264,7 +265,7 @@ impl GameState {
 
         if impact > SUB_SAFE_SPEED && self.player.sub_wall_cooldown <= 0.0 {
             self.player.sub_wall_cooldown = 0.55;
-            self.player.sub_hull = (self.player.sub_hull - 18.0).max(0.0);
+            self.player.sub_hull = (self.player.sub_hull - 18.0 * pace).max(0.0);
             self.camera.add_trauma(0.32);
             self.events.push(GameEvent::SubBump);
             if self.player.sub_hull <= 0.0 {
@@ -566,9 +567,27 @@ impl GameState {
         on_plat || on_moving
     }
 
+    /// True if an enemy blocks a sideways step of the untouchable Jakob.
+    fn enemy_in_the_way(&self, step: f32) -> bool {
+        if step == 0.0 || self.player.invuln_timer <= 0.0 || self.player.on_hamster {
+            return false;
+        }
+        let mut body = self.player.hitbox();
+        body.x += step;
+        self.level.enemies.iter().any(|enemy| {
+            let ahead = (enemy.center().x - body.center().x) * step > 0.0;
+            enemy.alive && ahead && body.intersects(enemy.bounds())
+        })
+    }
+
     pub(super) fn move_and_collide_player(&mut self, dt: f32) {
         let was_on_ground = self.player.on_ground;
         let prev_vy = self.player.vel.y;
+
+        // Whoever was just hit takes no damage, but still can't run through an enemy.
+        if self.enemy_in_the_way(self.player.vel.x * dt) {
+            self.player.vel.x = 0.0;
+        }
 
         // Horizontal movement + Solid wall resolution.
         self.player.pos.x += self.player.vel.x * dt;

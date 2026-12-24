@@ -116,7 +116,12 @@ pub const TIRE_SUPER_BOUNCE_VEL: f32 = -1020.0;
 pub const START_HEALTH: i32 = 100;
 pub const MAX_SUPER_HEALTH: i32 = 200;
 pub const START_LIVES: i32 = 3;
-pub const INVULN_DURATION: f32 = 1.2;
+pub const INVULN_DURATION: f32 = 1.0;
+/// Speed at which a hit throws Jakob back; far enough that running through costs the way too.
+pub const KNOCKBACK_X: f32 = 260.0;
+pub const KNOCKBACK_Y: f32 = -230.0;
+/// Damage from touching an enemy.
+pub const TOUCH_DAMAGE: i32 = 20;
 /// After a lost life: enough to look around, step aside or fight whoever waits at the checkpoint.
 pub const RESPAWN_INVULN: f32 = 2.8;
 /// The dumpling comes home: whole scene, when it lands in its pot.

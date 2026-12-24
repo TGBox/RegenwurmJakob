@@ -31,11 +31,21 @@ impl Difficulty {
         }
     }
 
+    /// Speed of chasing enemies and bosses, and how soon shooters fire again.
+    pub fn enemy_pace(self) -> f32 {
+        match self {
+            Difficulty::Easy => 1.0,
+            Difficulty::Normal => 1.15,
+            Difficulty::Hard => 1.3,
+        }
+    }
+
     /// How much of its full health a boss has.
     pub fn boss_health_share(self) -> f32 {
         match self {
             Difficulty::Easy => 0.75,
-            Difficulty::Normal | Difficulty::Hard => 1.0,
+            Difficulty::Normal => 1.15,
+            Difficulty::Hard => 1.3,
         }
     }
 
