@@ -2,6 +2,11 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use std::time::{Duration, Instant};
+
+    use gilrs::ff::{
+        BaseEffect, BaseEffectType, Effect, EffectBuilder, Envelope, Repeat, Replay, Ticks,
+    };
     use gilrs::{Axis, Button, Event, EventType, GamepadId, Gilrs};
 
     use crate::game::InputState;
@@ -26,6 +31,15 @@ mod native {
         gilrs: Option<Gilrs>,
         active_id: Option<GamepadId>,
         prev: PrevPadButtons,
+        jolt: Option<Jolt>,
+    }
+
+    /// A running vibration. It ends by itself, even if the game should hang.
+    struct Jolt {
+        strength: f32,
+        until: Instant,
+        /// Dropping it would end the vibration.
+        _effect: Effect,
     }
 
     impl GamepadManager {
@@ -40,7 +54,59 @@ mod native {
                 gilrs,
                 active_id,
                 prev: PrevPadButtons::default(),
+                jolt: None,
             }
+        }
+
+        /// Shakes the pad in use, from 0 (not at all) to 1; pads without motors stay still.
+        pub fn rumble(&mut self, strength: f32) {
+            let now = Instant::now();
+            let weaker = |jolt: &Jolt| jolt.until > now && jolt.strength > strength;
+            if strength <= 0.0 || self.jolt.as_ref().is_some_and(weaker) {
+                return;
+            }
+            let (Some(gilrs), Some(id)) = (self.gilrs.as_mut(), self.active_id) else {
+                return;
+            };
+            if !gilrs
+                .connected_gamepad(id)
+                .is_some_and(|pad| pad.is_ff_supported())
+            {
+                return;
+            }
+            let millis = (90.0 + 330.0 * strength) as u32;
+            let magnitude = |share: f32| (strength * share * f32::from(u16::MAX)) as u16;
+            let fading = |kind: BaseEffectType| BaseEffect {
+                kind,
+                scheduling: Replay {
+                    play_for: Ticks::from_ms(millis),
+                    ..Default::default()
+                },
+                envelope: Envelope {
+                    fade_length: Ticks::from_ms(millis / 2),
+                    fade_level: 0.0,
+                    ..Default::default()
+                },
+            };
+            let effect = EffectBuilder::new()
+                .add_effect(fading(BaseEffectType::Strong {
+                    magnitude: magnitude(0.9),
+                }))
+                .add_effect(fading(BaseEffectType::Weak {
+                    magnitude: magnitude(0.6),
+                }))
+                .repeat(Repeat::For(Ticks::from_ms(millis)))
+                .gamepads(&[id])
+                .finish(gilrs);
+            // Without vibration the game goes on as before.
+            self.jolt = effect
+                .ok()
+                .filter(|effect| effect.play().is_ok())
+                .map(|effect| Jolt {
+                    strength,
+                    until: now + Duration::from_millis(u64::from(millis)),
+                    _effect: effect,
+                });
         }
 
         pub fn connected_name(&self) -> Option<String> {
@@ -159,6 +225,9 @@ mod wasm {
                 prev_mask: 0,
             }
         }
+
+        /// The browser version does not vibrate.
+        pub fn rumble(&mut self, _strength: f32) {}
 
         pub fn connected_name(&self) -> Option<String> {
             if self.connected {

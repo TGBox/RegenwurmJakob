@@ -1,5 +1,12 @@
 //! Game constants, physics parameters, combat tuning, and German UI labels.
 
+/// The duel begins when the sign has left; it would hide the fighters.
+pub const DUEL_SIGN_SECS: f32 = 1.7;
+/// Entrance of a boss: whole length, when it roars, how long before the end the camera returns.
+pub const ENTRANCE_SECS: f32 = 2.4;
+pub const ENTRANCE_ROAR_SECS: f32 = 0.55;
+pub const ENTRANCE_BACK_SECS: f32 = 0.45;
+
 pub const WINDOW_TITLE: &str = "Regenwurm Jakob";
 pub const WINDOW_WIDTH: u32 = 1280;
 pub const WINDOW_HEIGHT: u32 = 720;
@@ -62,6 +69,8 @@ pub const WHIP_ACTIVE_END: f32 = 0.18;
 pub const WHIP_COOLDOWN: f32 = 0.30;
 pub const WHIP_REACH: f32 = 76.0;
 pub const WHIP_DAMAGE: i32 = 3;
+/// Bosses take less from the head, otherwise mashing the button beats them within seconds.
+pub const WHIP_BOSS_DAMAGE: i32 = 2;
 
 pub const WHIP_SWING_LATCH_RADIUS: f32 = 165.0;
 pub const WHIP_SWING_GRAVITY: f32 = 920.0;
@@ -70,6 +79,26 @@ pub const WHIP_SWING_DAMPING: f32 = 0.997;
 pub const WHIP_SWING_COOLDOWN: f32 = 0.22;
 pub const WHIP_SWING_MIN_HOLD_TIME: f32 = 0.22;
 
+/// Speed of the dumpling after a head attack. One hit close to the edge carries it over the
+/// widest crater.
+pub const DUMPLING_KICK_X: f32 = 330.0;
+pub const DUMPLING_KICK_Y: f32 = -470.0;
+pub const DUMPLING_GRAVITY: f32 = 980.0;
+/// A hydrant only tosses it a little, below all flying enemies.
+pub const DUMPLING_HYDRANT_HOP: f32 = -330.0;
+
+/// The submarine takes damage from bumping into something faster than this.
+pub const SUB_SAFE_SPEED: f32 = 90.0;
+
+/// Speed inside of a drain pipe, at its outlet, and the color of what comes with Jakob.
+pub const FLUSH_SPEED: f32 = 640.0;
+pub const FLUSH_EXIT_SPEED: f32 = 700.0;
+pub const FLUSH_WATER: [u8; 3] = [120, 215, 235];
+
+/// Speed Jakob reaches in the air of a trumpet and how fast he gets there.
+pub const TRUMPET_SPEED: f32 = 430.0;
+pub const TRUMPET_PUSH: f32 = 5200.0;
+
 pub const TIRE_BOUNCE_VEL: f32 = -820.0;
 pub const TIRE_SUPER_BOUNCE_VEL: f32 = -1020.0;
 
@@ -77,6 +106,15 @@ pub const START_HEALTH: i32 = 100;
 pub const MAX_SUPER_HEALTH: i32 = 200;
 pub const START_LIVES: i32 = 3;
 pub const INVULN_DURATION: f32 = 1.2;
+/// After a lost life: enough to look around, step aside or fight whoever waits at the checkpoint.
+pub const RESPAWN_INVULN: f32 = 2.8;
+/// The dumpling comes home: whole scene, when it lands in its pot.
+pub const HOMECOMING_SECS: f32 = 2.4;
+pub const HOMECOMING_SPLASH: f32 = 0.6;
+/// Jakob loses a life: whole scene, from when on it can be skipped, how long the iris takes.
+pub const DEATH_SECS: f32 = 1.7;
+pub const DEATH_SKIP_SECS: f32 = 0.5;
+pub const IRIS_SECS: f32 = 0.4;
 /// Every time the stage score crosses another multiple of this, the player earns a life.
 pub const EXTRA_LIFE_SCORE_STEP: u32 = 20_000;
 /// Short grace period after a pit rescue so the player can re-orient.
@@ -84,9 +122,9 @@ pub const PIT_RESCUE_INVULN: f32 = 1.6;
 pub const HURT_DURATION: f32 = 0.28;
 
 // --- German User-Facing UI Labels ---
-pub const UI_TITLE_SUBTITLE: &str = "Earthworm Jim — New Junk City (1:1 MVP)";
-pub const UI_GROOVY: &str = "GROOVY!";
-pub const UI_COW_LAUNCHED: &str = "KUH IN DEN ORBIT!";
+pub const UI_TITLE_SUBTITLE: &str = "EIN WURM. EINE GIESSKANNE. KEIN PLAN.";
+pub const UI_GROOVY: &str = "WURMIG GUT!";
+pub const UI_COW_LAUNCHED: &str = "ZWERG IN DEN ORBIT!";
 pub const UI_CHECKPOINT_HIT: &str = "CHECKPOINT!";
 pub const UI_EXTRA_LIFE: &str = "EXTRALEBEN!";
 pub const UI_PIT_RESCUE: &str = "AUTSCH! ZURÜCK AUF FESTEM BODEN";

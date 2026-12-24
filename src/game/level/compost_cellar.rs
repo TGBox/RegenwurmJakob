@@ -14,6 +14,7 @@ impl LevelData {
         let mut platforms = Vec::new();
         let mut hazards = Vec::new();
         let mut whip_hooks = Vec::new();
+        let mut moving_platforms = Vec::new();
         let mut checkpoints = Vec::new();
         let mut enemies = Vec::new();
         let mut pickups = Vec::new();
@@ -111,6 +112,17 @@ impl LevelData {
             PickupKind::ExtraLife,
             0.0,
         ));
+        // Cabbage leaves: whoever stands still sinks into the sludge.
+        for x in [2720.0, 2880.0, 3040.0, 3200.0, 3570.0, 3900.0] {
+            moving_platforms.push(MovingPlatform::leaf(Vec2::new(x, FLOOR_Y + 9.0)));
+        }
+        for x in [2932.0, 3252.0, 3622.0] {
+            pickups.push(Pickup::new(
+                Vec2::new(x, FLOOR_Y - 34.0),
+                PickupKind::Atom,
+                x * 0.01,
+            ));
+        }
         ground(&mut platforms, 4060.0, 240.0, FLOOR_Y);
 
         // ZONE 3 (4300..6300): root terraces stepping up toward the tuber chamber.
@@ -186,7 +198,7 @@ impl LevelData {
         ));
 
         let initial_boss =
-            ChuckBoss::new_tuber_king(7300.0, FLOOR_Y, arena_min_x + 40.0, arena_max_x - 20.0);
+            ChuckBoss::new_tuber_king(7300.0, FLOOR_Y, arena_min_x + 10.0, arena_max_x - 20.0);
 
         Self {
             theme: StageTheme::CompostCellar,
@@ -200,12 +212,14 @@ impl LevelData {
             tire_stacks: Vec::new(),
             whip_hooks,
             compactors: Vec::new(),
-            moving_platforms: Vec::new(),
+            moving_platforms,
             checkpoints,
             air_stations: Vec::new(),
             submarine_docks: Vec::new(),
             hamster_mounts: Vec::new(),
             peter_spawn: None,
+            trumpets: Vec::new(),
+            pipes: Vec::new(),
             dark_zones: Vec::new(),
             cow_catapult: CowCatapult::new(-2000.0, FLOOR_Y),
             enemies,

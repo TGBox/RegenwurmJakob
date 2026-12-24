@@ -3,8 +3,8 @@
 use super::*;
 
 impl LevelData {
-    /// Constructs Level 2 ("What the Heck?") across 5 connected Hell & Bureaucracy zones
-    /// ending in Evil the Cat's Throne Arena.
+    /// Constructs Level 2 ("What the Heck?"), an office of several floors above a lake of lava:
+    /// filing towers block the ground, paternosters carry Jakob over them.
     pub fn build_what_the_heck() -> Self {
         const FLOOR_Y: f32 = 860.0;
         const WORLD_W: f32 = 9600.0;
@@ -12,7 +12,6 @@ impl LevelData {
 
         let mut platforms = Vec::new();
         let mut hazards = Vec::new();
-        let mut tire_stacks = Vec::new();
         let mut whip_hooks = Vec::new();
         let mut compactors = Vec::new();
         let mut moving_platforms = Vec::new();
@@ -31,17 +30,38 @@ impl LevelData {
             ));
             next_enemy_id += 1;
         };
+        // Heights are measured upwards from the ground floor.
+        let ground = |platforms: &mut Vec<Platform>, x: f32, w: f32, height: f32| {
+            let y = FLOOR_Y - height;
+            let style = PlatformStyle::ScrapGround;
+            platforms.push(Platform::solid(x, y, w, WORLD_H - y, style));
+        };
+        let tower = |platforms: &mut Vec<Platform>, x: f32, w: f32, foot: f32, h: f32| {
+            let y = FLOOR_Y - foot - h;
+            platforms.push(Platform::solid(x, y, w, h, PlatformStyle::CarPile));
+        };
+        let gallery = |platforms: &mut Vec<Platform>, x: f32, height: f32, w: f32| {
+            let style = PlatformStyle::SteelGirder;
+            platforms.push(Platform::one_way(x, FLOOR_Y - height, w, 18.0, style));
+        };
+        let mut lava = |platforms: &mut Vec<Platform>, x: f32, w: f32| {
+            ground(platforms, x, w, -60.0);
+            hazards.push(HazardZone {
+                rect: Rect::new(x, FLOOR_Y + 34.0, w, 30.0),
+                kind: HazardKind::Lava,
+                damage: 25,
+            });
+        };
+        let mut paternoster = |x: f32, low: f32, high: f32, w: f32| {
+            let from = Vec2::new(x, FLOOR_Y - low);
+            let to = Vec2::new(x + w, FLOOR_Y - high);
+            moving_platforms.extend(MovingPlatform::paternoster(from, to));
+        };
+        let mut loot = |x: f32, height: f32, kind: PickupKind| {
+            let phase = pickups.len() as f32 * 0.7;
+            pickups.push(Pickup::new(Vec2::new(x, FLOOR_Y - height), kind, phase));
+        };
 
-        // =========================================================================
-        // ZONE 1 (0..1900): Brimstone Entry, Snowmen & Brimstone Bounce Springs
-        // =========================================================================
-        platforms.push(Platform::solid(
-            0.0,
-            FLOOR_Y,
-            1920.0,
-            220.0,
-            PlatformStyle::ScrapGround,
-        ));
         platforms.push(Platform::solid(
             -32.0,
             0.0,
@@ -50,349 +70,100 @@ impl LevelData {
             PlatformStyle::SteelGirder,
         ));
 
-        platforms.push(Platform::solid(
-            380.0,
-            FLOOR_Y - 76.0,
-            150.0,
-            76.0,
-            PlatformStyle::CarPile,
-        ));
-        platforms.push(Platform::one_way(
-            575.0,
-            FLOOR_Y - 150.0,
-            165.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(655.0, FLOOR_Y - 180.0),
-            PickupKind::Atom,
-            0.2,
-        ));
+        // ZONE 1 (0..2050): waiting room. The first filing tower is too high to jump.
+        ground(&mut platforms, 0.0, 2050.0, 0.0);
+        tower(&mut platforms, 420.0, 150.0, 0.0, 74.0);
+        gallery(&mut platforms, 630.0, 152.0, 160.0);
+        loot(710.0, 184.0, PickupKind::Atom);
+        paternoster(860.0, 14.0, 330.0, 170.0);
+        loot(987.0, 400.0, PickupKind::MegaPlasmaPack);
+        tower(&mut platforms, 1180.0, 120.0, 0.0, 300.0);
+        gallery(&mut platforms, 1340.0, 235.0, 250.0);
+        gallery(&mut platforms, 1660.0, 235.0, 230.0);
+        gallery(&mut platforms, 1500.0, 118.0, 190.0);
+        loot(1465.0, 267.0, PickupKind::PlasmaCell);
+        loot(1595.0, 150.0, PickupKind::Atom);
+        loot(1840.0, 267.0, PickupKind::PlasmaCell);
+        add_enemy(EnemyKind::Snowman, 710.0, FLOOR_Y - 42.0, 600.0, 820.0);
+        add_enemy(EnemyKind::DemonImp, 640.0, FLOOR_Y - 235.0, 440.0, 820.0);
+        add_enemy(EnemyKind::Snowman, 1760.0, FLOOR_Y - 277.0, 1665.0, 1850.0);
+        add_enemy(EnemyKind::GuardDog, 1500.0, FLOOR_Y - 30.0, 1330.0, 1880.0);
 
-        tire_stacks.push(TireStack::new(860.0, FLOOR_Y - 46.0, 56.0, 46.0));
-        platforms.push(Platform::one_way(
-            815.0,
-            FLOOR_Y - 210.0,
-            195.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(910.0, FLOOR_Y - 242.0),
-            PickupKind::MegaPlasmaPack,
-            1.0,
-        ));
-
-        platforms.push(Platform::solid(
-            1160.0,
-            FLOOR_Y - 82.0,
-            240.0,
-            82.0,
-            PlatformStyle::CarPile,
-        ));
-        platforms.push(Platform::one_way(
-            1460.0,
-            FLOOR_Y - 154.0,
-            180.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        tire_stacks.push(TireStack::new(1710.0, FLOOR_Y - 46.0, 56.0, 46.0));
-        pickups.push(Pickup::new(
-            Vec2::new(1550.0, FLOOR_Y - 186.0),
-            PickupKind::PlasmaCell,
-            1.7,
-        ));
-
-        add_enemy(EnemyKind::Snowman, 610.0, FLOOR_Y - 42.0, 545.0, 780.0);
-        add_enemy(EnemyKind::DemonImp, 720.0, FLOOR_Y - 205.0, 540.0, 960.0);
-        add_enemy(EnemyKind::Snowman, 1240.0, FLOOR_Y - 124.0, 1170.0, 1360.0);
-        add_enemy(EnemyKind::DemonImp, 1500.0, FLOOR_Y - 235.0, 1320.0, 1780.0);
-
-        // =========================================================================
-        // ZONE 2 (1900..3960): Lava River, Chain Whip-Hooks & Hell-Hounds
-        // =========================================================================
-        platforms.push(Platform::solid(
-            1920.0,
-            FLOOR_Y - 64.0,
-            260.0,
-            284.0,
-            PlatformStyle::ScrapGround,
-        ));
-        platforms.push(Platform::solid(
-            2180.0,
-            FLOOR_Y + 60.0,
-            780.0,
-            160.0,
-            PlatformStyle::ScrapGround,
-        ));
-        hazards.push(HazardZone {
-            rect: Rect::new(2180.0, FLOOR_Y + 34.0, 780.0, 30.0),
-            kind: HazardKind::Lava,
-            damage: 25,
-        });
-
-        whip_hooks.push(WhipHook::new(2290.0, FLOOR_Y - 175.0));
-        platforms.push(Platform::one_way(
-            2410.0,
-            FLOOR_Y - 72.0,
-            130.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        whip_hooks.push(WhipHook::new(2610.0, FLOOR_Y - 175.0));
-        whip_hooks.push(WhipHook::new(2810.0, FLOOR_Y - 175.0));
-        pickups.push(Pickup::new(
-            Vec2::new(2475.0, FLOOR_Y - 104.0),
-            PickupKind::Atom,
-            0.5,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(2610.0, FLOOR_Y - 110.0),
-            PickupKind::PlasmaCell,
-            1.1,
-        ));
-
-        platforms.push(Platform::solid(
-            2960.0,
-            FLOOR_Y - 84.0,
-            430.0,
-            304.0,
-            PlatformStyle::ScrapGround,
-        ));
-        platforms.push(Platform::one_way(
-            3080.0,
-            FLOOR_Y - 172.0,
-            170.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(3165.0, FLOOR_Y - 204.0),
-            PickupKind::SuperAtom,
-            2.1,
-        ));
-
-        platforms.push(Platform::solid(
-            3520.0,
-            FLOOR_Y,
-            440.0,
-            220.0,
-            PlatformStyle::ScrapGround,
-        ));
-        whip_hooks.push(WhipHook::new(3455.0, FLOOR_Y - 190.0));
-
-        add_enemy(EnemyKind::DemonImp, 2520.0, FLOOR_Y - 225.0, 2240.0, 2900.0);
-        add_enemy(EnemyKind::GuardDog, 3100.0, FLOOR_Y - 114.0, 2975.0, 3350.0);
-        add_enemy(EnemyKind::Snowman, 3640.0, FLOOR_Y - 42.0, 3550.0, 3780.0);
-
+        // ZONE 2 (2050..3960): paternoster above the lava, then the filing department.
+        lava(&mut platforms, 2050.0, 700.0);
+        gallery(&mut platforms, 2130.0, 50.0, 110.0);
+        paternoster(2290.0, 14.0, 270.0, 180.0);
+        loot(2422.0, 345.0, PickupKind::Atom);
+        gallery(&mut platforms, 2620.0, 70.0, 100.0);
+        ground(&mut platforms, 2750.0, 580.0, 110.0);
+        tower(&mut platforms, 2960.0, 160.0, 110.0, 84.0);
+        gallery(&mut platforms, 2790.0, 290.0, 150.0);
+        loot(3040.0, 226.0, PickupKind::PlasmaCell);
+        loot(2865.0, 322.0, PickupKind::SuperAtom);
+        lava(&mut platforms, 3330.0, 260.0);
+        whip_hooks.push(WhipHook::new(3460.0, FLOOR_Y - 270.0));
+        ground(&mut platforms, 3590.0, 370.0, 0.0);
+        add_enemy(EnemyKind::DemonImp, 2560.0, FLOOR_Y - 215.0, 2300.0, 2720.0);
+        add_enemy(EnemyKind::GuardDog, 3180.0, FLOOR_Y - 140.0, 3130.0, 3300.0);
+        add_enemy(EnemyKind::Snowman, 3680.0, FLOOR_Y - 42.0, 3610.0, 3780.0);
+        checkpoints.push(Checkpoint::new(1960.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(3820.0, FLOOR_Y));
 
-        // =========================================================================
-        // ZONE 3 (3960..5720): Hell-Bell & Lawyer Desk Catapult + Secret Ledge
-        // =========================================================================
-        platforms.push(Platform::solid(
-            3960.0,
-            FLOOR_Y,
-            1760.0,
-            220.0,
-            PlatformStyle::ScrapGround,
-        ));
-        platforms.push(Platform::solid(
-            4120.0,
-            FLOOR_Y - 72.0,
-            160.0,
-            72.0,
-            PlatformStyle::CarPile,
-        ));
-        tire_stacks.push(TireStack::new(4350.0, FLOOR_Y - 46.0, 56.0, 46.0));
-        platforms.push(Platform::one_way(
-            4430.0,
-            FLOOR_Y - 185.0,
-            170.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        let cow_catapult = CowCatapult::new(4580.0, FLOOR_Y);
+        // ZONE 3 (3960..5720): catapult, and an attic that only the paternoster reaches.
+        ground(&mut platforms, 3960.0, 1760.0, 0.0);
+        paternoster(4160.0, 14.0, 430.0, 170.0);
+        gallery(&mut platforms, 4460.0, 410.0, 320.0);
+        loot(4560.0, 442.0, PickupKind::ExtraLife);
+        loot(4700.0, 442.0, PickupKind::MegaPlasmaPack);
+        gallery(&mut platforms, 4680.0, 165.0, 170.0);
+        let cow_catapult = CowCatapult::new(4900.0, FLOOR_Y);
+        tower(&mut platforms, 5230.0, 110.0, 0.0, 100.0);
+        tower(&mut platforms, 5340.0, 120.0, 0.0, 200.0);
+        loot(5400.0, 232.0, PickupKind::PlasmaCell);
+        loot(5560.0, 34.0, PickupKind::Atom);
+        add_enemy(EnemyKind::DemonImp, 4640.0, FLOOR_Y - 500.0, 4400.0, 4800.0);
+        add_enemy(EnemyKind::Snowman, 4560.0, FLOOR_Y - 42.0, 4440.0, 4800.0);
+        add_enemy(EnemyKind::DemonImp, 5560.0, FLOOR_Y - 200.0, 5470.0, 5690.0);
 
-        platforms.push(Platform::one_way(
-            4840.0,
-            FLOOR_Y - 165.0,
-            200.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(4940.0, FLOOR_Y - 196.0),
-            PickupKind::MegaPlasmaPack,
-            0.3,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(5150.0, FLOOR_Y - 32.0),
-            PickupKind::Atom,
-            1.5,
-        ));
-
-        platforms.push(Platform::solid(
-            5280.0,
-            FLOOR_Y - 68.0,
-            160.0,
-            68.0,
-            PlatformStyle::CarPile,
-        ));
-        platforms.push(Platform::solid(
-            5520.0,
-            FLOOR_Y - 120.0,
-            200.0,
-            340.0,
-            PlatformStyle::ScrapGround,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(5600.0, FLOOR_Y - 152.0),
-            PickupKind::PlasmaCell,
-            2.4,
-        ));
-
-        add_enemy(EnemyKind::DemonImp, 4260.0, FLOOR_Y - 210.0, 4050.0, 4560.0);
-        add_enemy(EnemyKind::Snowman, 4950.0, FLOOR_Y - 42.0, 4820.0, 5180.0);
-        add_enemy(EnemyKind::DemonImp, 5350.0, FLOOR_Y - 200.0, 5150.0, 5650.0);
-
-        // =========================================================================
-        // ZONE 4 (5720..8480): Lava Crushers, Magma Hoists & Double Chain Swing
-        // =========================================================================
+        // ZONE 4 (5720..8480): hall of stamps that come down in a wave, then the lava lake.
         platforms.push(Platform::solid(
             5720.0,
-            FLOOR_Y - 120.0,
-            960.0,
-            340.0,
+            FLOOR_Y,
+            1180.0,
+            220.0,
             PlatformStyle::Conveyor,
         ));
         platforms.push(Platform::solid(
-            5820.0,
-            FLOOR_Y - 340.0,
-            760.0,
+            5830.0,
+            FLOOR_Y - 240.0,
+            980.0,
             26.0,
             PlatformStyle::SteelGirder,
         ));
-        compactors.push(Compactor::new(
-            5900.0,
-            FLOOR_Y - 314.0,
-            78.0,
-            46.0,
-            148.0,
-            0.0,
-        ));
-        compactors.push(Compactor::new(
-            6140.0,
-            FLOOR_Y - 314.0,
-            78.0,
-            46.0,
-            148.0,
-            0.75,
-        ));
-        compactors.push(Compactor::new(
-            6380.0,
-            FLOOR_Y - 314.0,
-            78.0,
-            46.0,
-            148.0,
-            1.5,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(6055.0, FLOOR_Y - 154.0),
-            PickupKind::Atom,
-            0.8,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(6295.0, FLOOR_Y - 154.0),
-            PickupKind::PlasmaCell,
-            1.6,
-        ));
-
-        platforms.push(Platform::solid(
-            6680.0,
-            FLOOR_Y + 60.0,
-            1180.0,
-            160.0,
-            PlatformStyle::ScrapGround,
-        ));
-        hazards.push(HazardZone {
-            rect: Rect::new(6680.0, FLOOR_Y + 34.0, 1180.0, 30.0),
-            kind: HazardKind::Lava,
-            damage: 28,
-        });
-
-        moving_platforms.push(MovingPlatform::new(
-            Vec2::new(6760.0, FLOOR_Y - 110.0),
-            Vec2::new(7040.0, FLOOR_Y - 110.0),
-            Vec2::new(112.0, 20.0),
-            120.0,
-        ));
-        platforms.push(Platform::one_way(
-            7190.0,
-            FLOOR_Y - 120.0,
-            120.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        whip_hooks.push(WhipHook::new(7380.0, FLOOR_Y - 225.0));
-        whip_hooks.push(WhipHook::new(7580.0, FLOOR_Y - 225.0));
-        moving_platforms.push(MovingPlatform::new(
-            Vec2::new(7660.0, FLOOR_Y - 105.0),
-            Vec2::new(7660.0, FLOOR_Y - 195.0),
-            Vec2::new(110.0, 20.0),
-            92.0,
-        ));
-
-        platforms.push(Platform::one_way(
-            7470.0,
-            FLOOR_Y - 295.0,
-            140.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(7540.0, FLOOR_Y - 328.0),
-            PickupKind::ExtraLife,
-            0.2,
-        ));
-
-        platforms.push(Platform::solid(
-            7860.0,
-            FLOOR_Y - 60.0,
-            620.0,
-            280.0,
-            PlatformStyle::ScrapGround,
-        ));
-        tire_stacks.push(TireStack::new(7960.0, FLOOR_Y - 106.0, 56.0, 46.0));
-        platforms.push(Platform::one_way(
-            7920.0,
-            FLOOR_Y - 250.0,
-            150.0,
-            18.0,
-            PlatformStyle::SteelGirder,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(7995.0, FLOOR_Y - 282.0),
-            PickupKind::SuperAtom,
-            1.1,
-        ));
-        pickups.push(Pickup::new(
-            Vec2::new(8180.0, FLOOR_Y - 92.0),
-            PickupKind::MegaPlasmaPack,
-            2.0,
-        ));
-
-        add_enemy(EnemyKind::Snowman, 6490.0, FLOOR_Y - 162.0, 6420.0, 6610.0);
-        add_enemy(EnemyKind::DemonImp, 7220.0, FLOOR_Y - 230.0, 6950.0, 7600.0);
-        add_enemy(EnemyKind::GuardDog, 8140.0, FLOOR_Y - 90.0, 8040.0, 8390.0);
-
+        for i in 0..5 {
+            let x = 5890.0 + i as f32 * 185.0;
+            let phase = 2.8 - i as f32 * 0.38;
+            compactors.push(Compactor::new(x, FLOOR_Y - 214.0, 78.0, 46.0, 168.0, phase));
+        }
+        loot(6020.0, 34.0, PickupKind::Atom);
+        loot(6390.0, 34.0, PickupKind::PlasmaCell);
+        lava(&mut platforms, 6900.0, 800.0);
+        paternoster(6960.0, 14.0, 280.0, 190.0);
+        loot(7097.0, 355.0, PickupKind::Atom);
+        whip_hooks.push(WhipHook::new(7390.0, FLOOR_Y - 270.0));
+        gallery(&mut platforms, 7530.0, 110.0, 120.0);
+        ground(&mut platforms, 7700.0, 780.0, 60.0);
+        tower(&mut platforms, 7870.0, 150.0, 60.0, 80.0);
+        gallery(&mut platforms, 8050.0, 235.0, 160.0);
+        loot(8130.0, 267.0, PickupKind::SuperAtom);
+        loot(8210.0, 94.0, PickupKind::MegaPlasmaPack);
+        add_enemy(EnemyKind::Snowman, 6840.0, FLOOR_Y - 42.0, 6820.0, 6890.0);
+        add_enemy(EnemyKind::DemonImp, 7480.0, FLOOR_Y - 230.0, 7260.0, 7680.0);
+        add_enemy(EnemyKind::GuardDog, 8160.0, FLOOR_Y - 90.0, 8040.0, 8390.0);
+        checkpoints.push(Checkpoint::new(5620.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(8320.0, FLOOR_Y - 60.0));
 
-        // =========================================================================
-        // ZONE 5 (8480..9600): Evil the Cat's Throne Arena
-        // =========================================================================
+        // ZONE 5 (8480..9600): the office of Oberamtsrat Locher.
         let arena_min_x = 8480.0;
         let arena_max_x = 9560.0;
         let boss_floor_y = FLOOR_Y - 40.0;
@@ -441,7 +212,7 @@ impl LevelData {
         let initial_boss = ChuckBoss::new_evil_the_cat(
             9340.0,
             boss_floor_y,
-            arena_min_x + 40.0,
+            arena_min_x + 10.0,
             arena_max_x - 20.0,
         );
 
@@ -454,7 +225,7 @@ impl LevelData {
             boss_arena_bounds: Rect::new(arena_min_x, 320.0, arena_max_x - arena_min_x, 680.0),
             platforms,
             hazards,
-            tire_stacks,
+            tire_stacks: Vec::new(),
             whip_hooks,
             compactors,
             moving_platforms,
@@ -463,6 +234,8 @@ impl LevelData {
             submarine_docks: Vec::new(),
             hamster_mounts: Vec::new(),
             peter_spawn: None,
+            trumpets: Vec::new(),
+            pipes: Vec::new(),
             dark_zones: Vec::new(),
             cow_catapult,
             enemies,

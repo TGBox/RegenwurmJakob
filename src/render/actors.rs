@@ -1,191 +1,209 @@
 //! Actor layer: pickups, enemies, bosses, player, projectiles and particles.
 
 use super::*;
+use crate::assets::sheets::{Pose, Sheet};
+use crate::game::entities::SHOT_WINDUP;
+use crate::game::terrain::{lift_at, tilt_at, walks_on_hills};
 pub(super) fn draw_pickups(state: &GameState, assets: &AssetManager) {
     for p in &state.level.pickups {
         if p.collected {
             continue;
         }
         let bob_y = (p.bob_phase).sin() * 4.0;
-        let (key, size) = match p.kind {
-            PickupKind::Atom => (SpriteKey::Atom, 20.0),
-            PickupKind::SuperAtom => (SpriteKey::SuperAtom, 24.0),
-            PickupKind::PlasmaCell => (SpriteKey::PlasmaCell, 22.0),
-            PickupKind::MegaPlasmaPack => (SpriteKey::MegaPack, 22.0),
-            PickupKind::ExtraLife => (SpriteKey::ExtraLife, 24.0),
+        if p.kind == PickupKind::ExtraLife {
+            let at = vec2(p.pos.x, p.pos.y + bob_y);
+            let pose = Pose {
+                scale: (0.8, 0.8),
+                ..Default::default()
+            };
+            assets
+                .sheets
+                .draw(Sheet::HeroHead, 1, at, vec2(26.0, 24.0), pose);
+            continue;
+        }
+        let (frame, scale) = match p.kind {
+            PickupKind::Atom => (27, 0.32),
+            PickupKind::SuperAtom => (28, 0.42),
+            PickupKind::PlasmaCell => (29, 0.42),
+            PickupKind::MegaPlasmaPack | PickupKind::ExtraLife => (30, 0.42),
         };
-        assets.draw_sprite(
-            key,
-            p.pos.x - size * 0.5,
-            p.pos.y - size * 0.5 + bob_y,
-            size,
-            size,
-            false,
-            WHITE,
+        draw_special(
+            assets,
+            frame,
+            vec2(p.pos.x, p.pos.y + bob_y),
+            CENTER,
+            Pose {
+                scale: (scale, scale),
+                ..Default::default()
+            },
         );
     }
 }
 
 pub(super) fn draw_enemies(state: &GameState, assets: &AssetManager) {
     for enemy in &state.level.enemies {
-        if !enemy.alive {
+        if !enemy.alive && enemy.tumble <= 0.0 {
             continue;
         }
-        let flip = enemy.facing == Facing::Left;
-        let tint = if enemy.flash_timer > 0.0 {
-            Color::from_rgba(255, 160, 160, 255)
-        } else {
-            WHITE
-        };
-        let frame_even = ((state.sim_time * 8.0) as u32).is_multiple_of(2);
-        let key = match enemy.kind {
-            EnemyKind::PsychoCrow => {
-                if frame_even {
-                    SpriteKey::Crow1
-                } else {
-                    SpriteKey::Crow2
-                }
-            }
-            EnemyKind::GuardDog => {
-                if frame_even {
-                    SpriteKey::Dog1
-                } else {
-                    SpriteKey::Dog2
-                }
-            }
-            EnemyKind::RollingTire => SpriteKey::Tire,
-            EnemyKind::Snowman => SpriteKey::Snowman,
-            EnemyKind::DemonImp => {
-                if frame_even {
-                    SpriteKey::DemonImp1
-                } else {
-                    SpriteKey::DemonImp2
-                }
-            }
-            EnemyKind::TubeFish => {
-                if frame_even {
-                    SpriteKey::TubeFish1
-                } else {
-                    SpriteKey::TubeFish2
-                }
-            }
-            EnemyKind::LabMutant => SpriteKey::LabMutant,
-            EnemyKind::Eyeball => SpriteKey::Eyeball,
-            EnemyKind::HiveWasp => SpriteKey::HiveWasp,
-            EnemyKind::MoldSpore => {
-                draw_mold_spore(enemy, enemy.flash_timer > 0.0, state.sim_time);
-                continue;
-            }
-            EnemyKind::Woodlouse => {
-                draw_woodlouse(enemy, enemy.flash_timer > 0.0, state.sim_time);
-                continue;
-            }
-        };
-        assets.draw_sprite(
-            key,
-            enemy.pos.x,
-            enemy.pos.y,
-            enemy.size.x,
-            enemy.size.y,
-            flip,
-            tint,
-        );
+        draw_animated_enemy(state, enemy, assets);
     }
+}
+
+/// Picture of the action an enemy is in: 0 winding up, 1 and 2 attacking, 3 being hit.
+fn enemy_action(enemy: &Enemy, distance: f32, time: f32) -> Option<u32> {
+    if enemy.flash_timer > 0.0 || !enemy.alive {
+        return Some(3);
+    }
+    if let Some((range, pause)) = enemy.shot_timing() {
+        return if enemy.attack_cooldown > pause - 0.28 {
+            Some(1)
+        } else if enemy.attack_cooldown <= SHOT_WINDUP && distance < range {
+            Some(0)
+        } else {
+            None
+        };
+    }
+    let snapping = match enemy.kind {
+        EnemyKind::PsychoCrow | EnemyKind::DemonImp => enemy.aggro,
+        EnemyKind::TubeFish | EnemyKind::HiveWasp => distance < 120.0,
+        EnemyKind::GuardDog | EnemyKind::LabMutant => distance < 85.0,
+        _ => false,
+    };
+    snapping.then(|| 1 + (time * 9.0) as u32 % 2)
+}
+
+/// All enemies share one sheet with eight frames each, looking to the right.
+fn draw_animated_enemy(state: &GameState, enemy: &Enemy, assets: &AssetManager) {
+    let tint = if enemy.flash_timer > 0.0 {
+        Color::from_rgba(255, 160, 160, 255)
+    } else {
+        WHITE
+    };
+    let b = enemy.bounds();
+    let time = state.sim_time + enemy.id as f32 * 0.37;
+    let ground = vec2(b.center().x, b.bottom());
+    let middle = vec2(b.center().x, b.center().y);
+    let looped = |kind: u32, fps: f32| (kind, (time * fps * 2.0) as u32 % 8);
+    // Steps and rolls follow the distance, so nothing slides over the ground.
+    let rolling = |kind: u32, step: f32| {
+        let distance = enemy.pos.x * enemy.facing.sign() / step;
+        (kind, distance.rem_euclid(8.0) as u32 % 8)
+    };
+    // Place on the sheet and picture of the loop.
+    let (kind, step) = match enemy.kind {
+        EnemyKind::Snowman => looped(0, 8.0),
+        EnemyKind::DemonImp => looped(1, 14.0),
+        EnemyKind::TubeFish => looped(2, 10.0),
+        EnemyKind::LabMutant => looped(3, 9.0),
+        EnemyKind::Eyeball => looped(4, 9.0),
+        EnemyKind::HiveWasp => looped(5, 20.0),
+        EnemyKind::MoldSpore => looped(6, 5.0),
+        EnemyKind::Woodlouse if enemy.is_curled() => looped(8, 16.0),
+        EnemyKind::Woodlouse => looped(7, 14.0),
+        EnemyKind::PsychoCrow => looped(9, 13.0),
+        EnemyKind::GuardDog => rolling(10, 6.0),
+        EnemyKind::RollingTire => rolling(11, 15.5),
+    };
+    let on_ground = matches!(
+        enemy.kind,
+        EnemyKind::Snowman
+            | EnemyKind::LabMutant
+            | EnemyKind::Woodlouse
+            | EnemyKind::GuardDog
+            | EnemyKind::RollingTire
+    );
+    let distance = enemy.center().distance(state.player.center());
+    // Actions stand on their own sheet with bigger cells, four pictures for each kind.
+    let (sheet, frame, border) = match enemy_action(enemy, distance, time) {
+        Some(action) => (Sheet::MobActs, kind * 4 + action, 8.0),
+        None => (Sheet::Mobs, kind * 8 + step, 0.0),
+    };
+    let (at, anchor) = if on_ground {
+        (ground, vec2(40.0 + border, 74.0 + border))
+    } else {
+        (middle, vec2(40.0 + border, 42.0 + border))
+    };
+    // Defeated enemies stretch, spin and fall out of the picture.
+    let gone = if enemy.alive {
+        0.0
+    } else {
+        1.0 - enemy.tumble / TUMBLE_TIME
+    };
+    let slope = if enemy.alive && walks_on_hills(enemy.kind) {
+        tilt_at(&state.hills, GameVec2::new(ground.x, ground.y)) * 0.8
+    } else {
+        0.0
+    };
+    let wobble = (gone * 40.0).sin() * 0.25 * f32::from(!enemy.alive);
+    let pose = Pose {
+        flip: enemy.facing == Facing::Left,
+        tint,
+        rotation: slope - enemy.facing.sign() * gone * 9.0,
+        scale: (1.0 + wobble, 1.0 - wobble),
+    };
+    let (at, anchor) = if enemy.alive {
+        (at, anchor)
+    } else {
+        (middle, vec2(40.0 + border, 40.0 + border))
+    };
+    assets.sheets.draw(sheet, frame, at, anchor, pose);
 }
 
 pub(super) fn draw_boss_and_finale(state: &GameState, assets: &AssetManager) {
     let boss = &state.boss;
-    if boss.kind == BossKind::TuberKing {
-        if boss.phase != BossPhase::Defeated || boss.defeat_timer > 0.0 {
-            if boss.burrow_depth <= 0.0 {
-                draw_tuber_king(boss, boss.flash_timer > 0.0, state.sim_time);
-            }
-            draw_tuber_mound(boss, state.sim_time);
-        }
-        return;
-    }
     if boss.phase != BossPhase::Defeated || boss.defeat_timer > 0.0 {
-        let key = match boss.kind {
-            BossKind::Chuck => match boss.action {
-                BossAction::SpitFish => SpriteKey::ChuckMouth,
-                BossAction::JumpSlam => SpriteKey::ChuckSlam,
-                _ => SpriteKey::ChuckIdle,
-            },
-            BossKind::EvilTheCat => match boss.action {
-                BossAction::SpitFish | BossAction::FlameDash => SpriteKey::EvilCatAttack,
-                BossAction::JumpSlam => SpriteKey::EvilCatLeap,
-                _ => SpriteKey::EvilCatIdle,
-            },
-            BossKind::MechaFeline => match boss.action {
-                BossAction::SpitFish | BossAction::FlameDash | BossAction::JumpSlam => {
-                    SpriteKey::MechaCatAttack
-                }
-                _ => SpriteKey::MechaCatIdle,
-            },
-            BossKind::ProfessorChicken => SpriteKey::ProfessorChicken,
-            BossKind::QueenSlugForAButt => SpriteKey::QueenSlug,
-            BossKind::TuberKing => return,
-        };
-        let tint = if boss.flash_timer > 0.0 {
-            Color::from_rgba(255, 130, 130, 255)
-        } else {
-            WHITE
-        };
-        assets.draw_sprite(
-            key,
-            boss.pos.x,
-            boss.pos.y,
-            boss.size.x,
-            boss.size.y,
-            boss.facing == Facing::Left,
-            tint,
-        );
+        // While burrowed it has already been drawn behind the floor.
+        if boss.burrow_depth <= 0.0 {
+            draw_boss(state, assets);
+        }
+        if boss.kind == BossKind::TuberKing {
+            draw_tuber_mound(boss, assets, state.sim_time);
+        }
         if boss.kind == BossKind::MechaFeline {
-            // Bob the Killer Goldfish floating menacingly beside the Mecha-Feline arena!
+            // Kevin, the angry bar of soap, cheers the admiral on.
             let bob_y = (state.sim_time * 3.0).sin() * 6.0;
-            assets.draw_sprite(
-                SpriteKey::GoldfishBob,
-                boss.arena_max_x - 54.0,
-                boss.floor_y - 175.0 + bob_y,
-                34.0,
-                34.0,
-                true,
-                WHITE,
-            );
+            let at = vec2(boss.arena_max_x - 40.0, boss.floor_y - 160.0 + bob_y);
+            let pose = Pose {
+                flip: true,
+                scale: (0.7, 0.7),
+                ..Default::default()
+            };
+            let frame = 14 + (state.sim_time * 6.0) as u32 % 2;
+            draw_special(assets, frame, at, CENTER, pose);
         }
     }
 
     if state.cow_finale.active {
-        assets.draw_sprite(
-            SpriteKey::Cow,
-            state.cow_finale.pos.x,
-            state.cow_finale.pos.y,
-            52.0,
-            38.0,
-            false,
-            WHITE,
+        let spin = if state.cow_finale.landed {
+            0.0
+        } else {
+            state.sim_time * 9.0
+        };
+        assets.sheets.draw(
+            Sheet::Props,
+            1,
+            vec2(state.cow_finale.pos.x + 26.0, state.cow_finale.pos.y + 6.0),
+            vec2(32.0, 32.0),
+            Pose {
+                rotation: spin,
+                scale: (1.5, 1.5),
+                ..Default::default()
+            },
         );
     }
 }
 
 pub(super) fn draw_player(state: &GameState, assets: &AssetManager) {
     let p = &state.player;
-
-    if p.invuln_timer > 0.0 && ((state.sim_time * 24.0) as u32).is_multiple_of(2) {
+    if state.death_scene.is_some() {
+        draw_falling_apart(state, assets);
         return;
     }
 
-    if let Some(swing) = p.swing {
-        let hook_pos = state.level.whip_hooks[swing.hook_index].pos;
-        let hand = p.center();
-        draw_line(
-            hook_pos.x,
-            hook_pos.y + 6.0,
-            hand.x,
-            hand.y - 12.0,
-            3.5,
-            Color::from_rgba(248, 150, 180, 255),
-        );
+    // Blinks only after the iris has opened on him.
+    let blinks = 0.0 < p.invuln_timer && p.invuln_timer < RESPAWN_INVULN - IRIS_SECS;
+    if blinks && ((state.sim_time * 24.0) as u32).is_multiple_of(2) {
+        return;
     }
 
     let flip = p.facing == Facing::Left;
@@ -197,228 +215,160 @@ pub(super) fn draw_player(state: &GameState, assets: &AssetManager) {
             vec2(p.center().x + dir_sign * 92.0, p.center().y + 26.0),
             Color::from_rgba(255, 245, 160, 48),
         );
-        assets.draw_sprite(
-            SpriteKey::Submarine,
-            p.center().x - 24.0,
-            p.center().y - 22.0,
-            48.0,
-            44.0,
-            flip,
-            WHITE,
+        draw_special(
+            assets,
+            (state.sim_time * 14.0) as u32 % 2,
+            vec2(p.center().x, p.center().y),
+            vec2(48.0, 52.0),
+            Pose {
+                flip,
+                scale: (0.8, 0.8),
+                ..Default::default()
+            },
         );
         return;
     }
 
-    let frame_even = ((p.anim_time * 10.0) as u32).is_multiple_of(2);
-    let key = match p.anim_state {
-        PlayerAnimState::Idle | PlayerAnimState::Dead => SpriteKey::JimIdle,
-        PlayerAnimState::Run => {
-            if frame_even {
-                SpriteKey::JimRun1
-            } else {
-                SpriteKey::JimRun2
-            }
-        }
-        PlayerAnimState::Jump => SpriteKey::JimJump,
-        PlayerAnimState::Fall => SpriteKey::JimFall,
-        PlayerAnimState::Helicopter => {
-            if ((p.anim_time * 18.0) as u32).is_multiple_of(2) {
-                SpriteKey::JimHeli1
-            } else {
-                SpriteKey::JimHeli2
-            }
-        }
-        PlayerAnimState::Crouch => SpriteKey::JimCrouch,
-        PlayerAnimState::Whip | PlayerAnimState::WhipSwing => SpriteKey::JimWhip,
-        PlayerAnimState::Hurt => SpriteKey::JimHurt,
-    };
-
-    let base_w = 36.0 * p.scale_x;
-    let base_h = 48.0 * p.scale_y;
-    let draw_x = p.center().x - base_w * 0.5;
-    let draw_y = p.hitbox().bottom() - base_h;
+    let mut feet = vec2(p.center().x, p.hitbox().bottom());
     if p.on_hamster {
-        assets.draw_sprite(
-            SpriteKey::HamsterMount,
-            p.center().x - 24.0,
-            p.hitbox().bottom() - 32.0,
-            48.0,
-            34.0,
-            flip,
-            WHITE,
+        draw_special(
+            assets,
+            3 + (p.anim_time * 12.0) as u32 % 2,
+            vec2(p.center().x, p.hitbox().bottom()),
+            FEET,
+            Pose {
+                flip,
+                scale: (0.75, 0.75),
+                ..Default::default()
+            },
         );
-        assets.draw_sprite(key, draw_x, draw_y - 14.0, base_w, base_h, flip, WHITE);
-    } else {
-        assets.draw_sprite(key, draw_x, draw_y, base_w, base_h, flip, WHITE);
+        feet.y -= 24.0;
     }
-
-    if let Some(whip_box) = p.whip_hitbox() {
-        let start_x = if p.facing == Facing::Right {
-            whip_box.x
-        } else {
-            whip_box.right()
-        };
-        let end_x = if p.facing == Facing::Right {
-            whip_box.right()
-        } else {
-            whip_box.x
-        };
-        let mid_y = whip_box.center().y;
-        draw_line(
-            start_x,
-            mid_y,
-            (start_x + end_x) * 0.5,
-            mid_y - 7.0,
-            5.0,
-            Color::from_rgba(250, 150, 180, 255),
-        );
-        draw_line(
-            (start_x + end_x) * 0.5,
-            mid_y - 7.0,
-            end_x,
-            mid_y + 2.0,
-            3.5,
-            Color::from_rgba(255, 220, 235, 255),
-        );
-        draw_circle(
-            end_x,
-            mid_y + 2.0,
-            4.5,
-            Color::from_rgba(255, 240, 140, 255),
-        );
-    }
+    draw_hero(state, assets, feet);
 
     if p.muzzle_flash_timer > 0.0 {
-        let m = p.muzzle_position();
-        draw_circle(m.x, m.y, 7.0, Color::from_rgba(120, 245, 255, 220));
-        draw_circle(m.x, m.y, 3.5, WHITE);
+        let m = gun_tip(p, feet);
+        draw_circle(m.x, m.y, 9.0, Color::from_rgba(255, 190, 60, 150));
+        draw_circle(m.x, m.y, 6.0, Color::from_rgba(150, 255, 190, 230));
+        draw_circle(m.x, m.y, 3.0, WHITE);
     }
 }
 
-pub(super) fn draw_projectiles(state: &GameState) {
+pub(super) fn draw_projectiles(state: &GameState, assets: &AssetManager) {
     for proj in &state.projectiles {
         match proj.kind {
-            ProjectileKind::Spore => draw_spore(proj.pos, proj.radius, proj.lifetime),
-            ProjectileKind::Sprout => draw_sprout(proj.pos, proj.radius, state.sim_time),
-            ProjectileKind::Plasma => {
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius + 2.0,
-                    Color::from_rgba(40, 180, 255, 160),
-                );
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius,
-                    Color::from_rgba(160, 250, 255, 255),
+            ProjectileKind::Spore => draw_spore(assets, proj, state.sim_time),
+            ProjectileKind::Sprout => draw_sprout(assets, proj, state.sim_time),
+            // Fresh shots are still inside the barrel.
+            ProjectileKind::Plasma if proj.from_player && proj.lifetime > 1.36 => {}
+            ProjectileKind::MegaPlasma if proj.from_player && proj.lifetime > 1.76 => {}
+            ProjectileKind::Plasma => draw_shot(state, assets, proj, 6, 1.0),
+            ProjectileKind::MegaPlasma => draw_shot(state, assets, proj, 10, 1.15),
+            ProjectileKind::ChuckFish | ProjectileKind::CrowScrap | ProjectileKind::Shockwave => {
+                let step = (state.sim_time * 14.0) as u32;
+                let (frame, anchor) = match proj.kind {
+                    ProjectileKind::ChuckFish => (6 + step % 4, vec2(32.0, 32.0)),
+                    ProjectileKind::CrowScrap => (10 + step % 4, vec2(32.0, 32.0)),
+                    _ => (14 + step % 2, vec2(32.0, 52.0)),
+                };
+                let at = vec2(proj.pos.x, proj.pos.y);
+                assets
+                    .sheets
+                    .draw(Sheet::Props, frame, at, anchor, Pose::default());
+            }
+            ProjectileKind::Fireball => draw_shot(state, assets, proj, 14, 1.0),
+            ProjectileKind::Torpedo => draw_shot(state, assets, proj, 18, 1.0),
+            ProjectileKind::AcidBlob => draw_shot(state, assets, proj, 20, 1.0),
+            ProjectileKind::SoupBomb => draw_shot(state, assets, proj, 20, 1.25),
+            ProjectileKind::Paper => {
+                let frame = (state.sim_time * 11.0 + proj.vel.x * 0.05).rem_euclid(4.0) as u32;
+                let at = vec2(proj.pos.x, proj.pos.y);
+                assets.sheets.draw(
+                    Sheet::BossShots,
+                    frame,
+                    at,
+                    vec2(32.0, 16.0),
+                    Pose::default(),
                 );
             }
-            ProjectileKind::MegaPlasma => {
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius + 4.0,
-                    Color::from_rgba(255, 120, 35, 175),
-                );
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius,
-                    Color::from_rgba(255, 235, 110, 255),
-                );
-            }
-            ProjectileKind::ChuckFish => {
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius,
-                    Color::from_rgba(110, 220, 145, 255),
-                );
-                draw_circle(proj.pos.x + 3.0, proj.pos.y - 2.0, 3.0, WHITE);
-            }
-            ProjectileKind::CrowScrap => {
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius,
-                    Color::from_rgba(52, 54, 66, 255),
-                );
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    5.0,
-                    Color::from_rgba(150, 158, 174, 255),
-                );
-            }
-            ProjectileKind::Shockwave => {
-                draw_rectangle(
-                    proj.pos.x - 10.0,
-                    proj.pos.y - 8.0,
-                    20.0,
-                    16.0,
-                    Color::from_rgba(255, 195, 55, 235),
-                );
-            }
-            ProjectileKind::Fireball => {
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius + 3.0,
-                    Color::from_rgba(255, 85, 25, 190),
-                );
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius,
-                    Color::from_rgba(255, 220, 80, 255),
-                );
-            }
-            ProjectileKind::Torpedo => {
-                draw_rectangle(
-                    proj.pos.x - 10.0,
-                    proj.pos.y - 4.0,
-                    20.0,
-                    8.0,
-                    Color::from_rgba(245, 95, 75, 255),
-                );
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    4.0,
-                    Color::from_rgba(255, 235, 130, 255),
-                );
-            }
-            ProjectileKind::AcidBlob => {
-                draw_circle(
-                    proj.pos.x,
-                    proj.pos.y,
-                    proj.radius + 2.0,
-                    Color::from_rgba(95, 235, 70, 210),
-                );
-                draw_circle(
-                    proj.pos.x - 2.0,
-                    proj.pos.y - 2.0,
-                    proj.radius * 0.45,
-                    Color::from_rgba(220, 255, 150, 255),
+            ProjectileKind::Puddle => {
+                // Dries up at the end.
+                let size = (proj.lifetime / 0.4).min(1.0);
+                assets.sheets.draw(
+                    Sheet::BossShots,
+                    4 + (state.sim_time * 7.0) as u32 % 4,
+                    vec2(proj.pos.x, proj.pos.y + proj.radius + 1.0),
+                    vec2(32.0, 25.0),
+                    Pose {
+                        scale: (size, size),
+                        ..Default::default()
+                    },
                 );
             }
         }
     }
+}
+
+/// Animated shot, turned into its direction of flight.
+fn draw_shot(state: &GameState, assets: &AssetManager, proj: &Projectile, first: u32, scale: f32) {
+    let count = if proj.kind == ProjectileKind::Torpedo {
+        2
+    } else {
+        4
+    };
+    let left = proj.vel.x < 0.0;
+    // Mirrored instead of turned upside down when flying to the left.
+    let rotation = if left {
+        (-proj.vel.y).atan2(-proj.vel.x)
+    } else {
+        proj.vel.y.atan2(proj.vel.x)
+    };
+    let pose = Pose {
+        flip: left,
+        rotation,
+        scale: (scale, scale),
+        ..Default::default()
+    };
+    let frame = first + (state.sim_time * 18.0) as u32 % count;
+    let at = vec2(proj.pos.x, proj.pos.y);
+    assets
+        .sheets
+        .draw(Sheet::Effects, frame, at, vec2(24.0, 24.0), pose);
 }
 
 /// Draws particles and floating texts of any effects state in world space.
 pub(super) fn draw_effects(effects: &EffectsState, assets: &AssetManager) {
     for pt in &effects.particles {
-        let alpha = ((pt.lifetime / pt.max_lifetime).clamp(0.0, 1.0) * 255.0) as u8;
-        let col = Color::from_rgba(pt.color_rgb[0], pt.color_rgb[1], pt.color_rgb[2], alpha);
-        draw_rectangle(
-            pt.pos.x - pt.size * 0.5,
-            pt.pos.y - pt.size * 0.5,
-            pt.size,
-            pt.size,
-            col,
-        );
+        let left = (pt.lifetime / pt.max_lifetime).clamp(0.0, 1.0);
+        let gone = 1.0 - left;
+        let [r, g, b] = pt.color_rgb;
+        let tint = Color::from_rgba(r, g, b, (left.sqrt() * 255.0) as u8);
+        let spin = pt.vel.x * 0.05 + gone * 6.0;
+        // Frame, size on screen relative to the particle, tint and rotation.
+        let (frame, size, tint, rotation) = match pt.kind {
+            ParticleKind::Explosion if pt.size >= BLAST_SIZE => {
+                (((gone * 6.0) as u32).min(5), pt.size, WHITE, 0.0)
+            }
+            ParticleKind::Dust | ParticleKind::Smoke | ParticleKind::Explosion => {
+                let frame = 25 + ((gone * 3.0) as u32).min(2);
+                (frame, pt.size * 4.5, tint, 0.0)
+            }
+            ParticleKind::Star => (24, pt.size * 4.0, tint, spin),
+            ParticleKind::Spark | ParticleKind::Plasma | ParticleKind::Feather => {
+                (28, pt.size * 3.4, tint, spin)
+            }
+        };
+        let scale = size / 48.0;
+        let pose = Pose {
+            scale: (scale, scale),
+            rotation,
+            tint,
+            ..Default::default()
+        };
+        let at = vec2(pt.pos.x, pt.pos.y);
+        assets
+            .sheets
+            .draw(Sheet::Effects, frame, at, vec2(24.0, 24.0), pose);
     }
 
     for ft in &effects.floating_texts {
@@ -431,63 +381,59 @@ pub(super) fn draw_effects(effects: &EffectsState, assets: &AssetManager) {
 }
 
 /// Draws the best-time ghost as an abstract translucent wisp with a short trail.
-pub(super) fn draw_ghost(state: &GameState) {
+pub(super) fn draw_ghost(state: &GameState, assets: &AssetManager) {
     if state.display.hide_ghost {
         return;
     }
     let Some(track) = &state.ghost_playback else {
         return;
     };
+    const STEP: f32 = 0.06;
     let w = crate::game::constants::PLAYER_WIDTH;
     let h = crate::game::constants::PLAYER_HEIGHT;
-    for i in (0..5).rev() {
-        let t = state.elapsed_time - i as f32 * 0.06;
-        let Some(p) = track.position_at(t) else {
+    // Echoes first, the ghost itself last.
+    for i in (0..4).rev() {
+        let t = state.elapsed_time - i as f32 * STEP;
+        let (Some(p), Some(before)) = (track.position_at(t), track.position_at(t - STEP)) else {
             continue;
         };
-        let fade = 1.0 - i as f32 / 5.0;
-        let cx = p.x + w * 0.5;
-        let cy = p.y + h * 0.5;
-        let pulse = 1.0 + (state.sim_time * 6.0).sin() * 0.06;
-        let alpha = (90.0 * fade) as u8;
-        draw_ellipse(
-            cx,
-            cy,
-            w * 0.55 * pulse,
-            h * 0.5 * pulse,
-            0.0,
-            Color::from_rgba(150, 220, 255, alpha / 2),
+        let speed = (p.x - before.x, p.y - before.y);
+        // Runs recorded before there were hills went along the flat ground line.
+        let lift = state
+            .hills
+            .iter()
+            .filter(|hill| (hill.ground_y - p.y - h).abs() < 2.0)
+            .map(|hill| lift_at(&state.hills, p.x + w * 0.5, hill.ground_y))
+            .fold(0.0, f32::max);
+        let left = speed.0 < -0.5;
+        let frame = if speed.1 < -1.5 && speed.0.abs() < 1.0 || speed.1 < -9.0 {
+            24
+        } else if speed.1 > 9.0 {
+            fall_frame(t)
+        } else if speed.0.abs() > 1.0 {
+            run_frame(if left { -p.x } else { p.x })
+        } else {
+            idle_frame(t)
+        };
+        let alpha = [150, 60, 36, 18][i];
+        assets.sheets.draw(
+            Sheet::Hero,
+            frame,
+            vec2(p.x + w * 0.5, p.y + h - lift),
+            FEET_ANCHOR,
+            Pose {
+                flip: left,
+                tint: Color::from_rgba(110, 215, 255, alpha),
+                ..Default::default()
+            },
         );
-        if i == 0 {
-            draw_ellipse_lines(
-                cx,
-                cy,
-                w * 0.55 * pulse,
-                h * 0.5 * pulse,
-                0.0,
-                1.5,
-                Color::from_rgba(200, 245, 255, 170),
-            );
-            draw_circle(
-                cx - 4.0,
-                cy - 8.0,
-                2.0,
-                Color::from_rgba(235, 250, 255, 200),
-            );
-            draw_circle(
-                cx + 4.0,
-                cy - 8.0,
-                2.0,
-                Color::from_rgba(235, 250, 255, 200),
-            );
-        }
     }
 }
 
 /// Draws a burrowing boss behind the level geometry so the floor occludes its buried part.
-pub(super) fn draw_buried_boss(state: &GameState) {
+pub(super) fn draw_buried_boss(state: &GameState, assets: &AssetManager) {
     let boss = &state.boss;
-    if boss.kind == BossKind::TuberKing && boss.burrow_depth > 0.0 {
-        draw_tuber_king(boss, boss.flash_timer > 0.0, state.sim_time);
+    if boss.burrow_depth > 0.0 && boss.phase != BossPhase::Defeated {
+        draw_boss(state, assets);
     }
 }

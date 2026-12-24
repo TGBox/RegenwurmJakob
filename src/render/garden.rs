@@ -3,6 +3,8 @@
 use macroquad::prelude::*;
 
 use super::actors::draw_effects;
+use super::overlays::{prompt_label, KeyPrompt};
+use crate::assets::sheets::{Pose, Sheet};
 use crate::assets::AssetManager;
 use crate::game::constants::VIRTUAL_HEIGHT;
 use crate::game::garden::room::{Tile, ROOM_COUNT, ROOM_ROWS, TILE};
@@ -10,23 +12,24 @@ use crate::game::garden::{dewdrops_in_room, BeetleMood, GardenState, Worm, REGRO
 use crate::game::level::StageId;
 use crate::game::math::{Rect as GameRect, Vec2 as GameVec2};
 use crate::game::player::Facing;
-use crate::game::save::ControlScheme;
 use crate::game::{GameScreen, GameState};
 
 const OUTLINE: Color = Color::new(0.13, 0.07, 0.06, 1.0);
-const BODY: Color = Color::new(0.74, 0.42, 0.29, 1.0);
-const BODY_LIGHT: Color = Color::new(0.88, 0.58, 0.41, 1.0);
 const SCARF: Color = Color::new(0.45, 0.66, 0.24, 1.0);
-const HAT_CAP: Color = Color::new(0.42, 0.27, 0.13, 1.0);
-const HAT_RIM: Color = Color::new(0.60, 0.41, 0.20, 1.0);
 const LEAF: Color = Color::new(0.52, 0.78, 0.30, 1.0);
 
-fn channel_color(channel: u8) -> Color {
-    match channel {
-        0 => Color::from_rgba(240, 180, 70, 255),
-        _ => Color::from_rgba(110, 190, 230, 255),
-    }
-}
+/// Frames of `Sheet::GardenMobs` after the beetle.
+const MUSHROOM_FRAME: u32 = 11;
+const DEWDROP_FRAME: u32 = 13;
+
+/// Frames of `Sheet::GardenParts`; everything there stands on `PART_FOOT` or hangs on its middle.
+const PEBBLE_FRAME: u32 = 0;
+const THORN_FRAME: u32 = 2;
+const EXIT_FRAME: u32 = 5;
+const JUNK_FRAME: u32 = 6;
+const FLOWER_FRAME: u32 = 12;
+const PART_FOOT: Vec2 = vec2(24.0, 44.0);
+const PART_MIDDLE: Vec2 = vec2(24.0, 24.0);
 
 /// Stable pseudo-random value in `0.0..1.0` for tile decoration.
 fn tile_noise(col: i32, row: i32) -> f32 {
@@ -53,59 +56,42 @@ pub(super) fn draw_garden(
         ..Default::default()
     });
 
-    draw_backdrop(origin, view_w, garden.time);
-    draw_exit(garden);
-    draw_plates_and_gates(garden);
-    draw_soil(garden, origin.x, view_w);
-    draw_mushrooms(garden);
-    draw_dewdrops(garden);
+    draw_backdrop(assets, origin, view_w);
+    draw_exit(garden, assets);
+    draw_gates(garden, assets);
+    draw_soil(garden, assets, origin.x, view_w);
+    draw_pebbles(garden, assets);
+    draw_mushrooms(garden, assets);
+    draw_dewdrops(garden, assets);
     draw_hints(state, assets);
     if garden.worm.aiming {
         draw_throw_preview(garden);
     }
-    draw_beetles(garden);
-    draw_tail(garden);
+    draw_beetles(garden, assets);
+    draw_tail(garden, assets);
     if garden.dead_timer <= 0.0 && garden.clear_timer <= 0.0 {
-        draw_worm(&garden.worm);
+        draw_worm(&garden.worm, assets);
     }
-    draw_mole(garden);
+    draw_mole(garden, assets);
     draw_effects(&garden.effects, assets);
     if state.display.debug_overlay {
         draw_debug_boxes(garden);
     }
 }
 
-fn draw_backdrop(origin: GameVec2, view_w: f32, time: f32) {
-    draw_rectangle(
-        origin.x,
-        origin.y,
-        view_w,
-        VIRTUAL_HEIGHT,
-        Color::from_rgba(43, 29, 33, 255),
-    );
-    // Two parallax layers of buried stones and hanging roots.
-    for (layer, speed, tone) in [(0, 0.25_f32, 52), (1, 0.5, 62)] {
-        let spacing = 118.0 - layer as f32 * 22.0;
-        let shift = origin.x * speed;
-        let first = (shift / spacing).floor() as i32 - 1;
-        let count = (view_w / spacing) as i32 + 3;
-        for i in first..first + count {
-            let n = tile_noise(i, 90 + layer);
-            let x = origin.x + i as f32 * spacing - shift + n * 40.0;
-            let y = origin.y + 70.0 + tile_noise(i, 40 + layer) * 210.0;
-            let col = Color::from_rgba(tone, (tone as f32 * 0.7) as u8, tone - 12, 255);
-            draw_ellipse(x, y, 18.0 + n * 20.0, 10.0 + n * 10.0, n * 40.0, col);
-            let root_x = x + 46.0;
-            let len = 40.0 + n * 90.0;
-            let sway = (time * 0.8 + i as f32).sin() * 3.0;
-            let mid = vec2(root_x + 7.0, origin.y + 24.0 + len * 0.55);
-            draw_line(root_x, origin.y + 20.0, mid.x, mid.y, 4.0, col);
-            draw_line(mid.x, mid.y, root_x + sway, origin.y + 24.0 + len, 2.0, col);
-        }
+fn draw_backdrop(assets: &AssetManager, origin: GameVec2, view_w: f32) {
+    const WIDTH: f32 = 640.0;
+    let mut x = origin.x - (origin.x * 0.4).rem_euclid(WIDTH);
+    while x < origin.x + view_w {
+        let at = vec2(x, origin.y);
+        assets
+            .sheets
+            .draw(Sheet::GardenCave, 0, at, Vec2::ZERO, Pose::default());
+        x += WIDTH;
     }
 }
 
-fn draw_soil(garden: &GardenState, left: f32, view_w: f32) {
+fn draw_soil(garden: &GardenState, assets: &AssetManager, left: f32, view_w: f32) {
     let room = &garden.room;
     let first = (left / TILE).floor() as i32 - 1;
     let last = ((left + view_w) / TILE).ceil() as i32 + 1;
@@ -115,241 +101,224 @@ fn draw_soil(garden: &GardenState, left: f32, view_w: f32) {
             let n = tile_noise(col, row);
             match room.tile(col, row) {
                 Tile::Air => {}
-                Tile::Soil => draw_soil_tile(garden, col, row, x, y, n),
-                Tile::Loose => draw_loose_tile(x, y, n),
-                Tile::Thorns => draw_thorn_tile(x, y, n, garden.time),
+                Tile::Soil => draw_soil_tile(garden, assets, col, row, x, y),
+                Tile::Loose => {
+                    let area = Rect::new(x, y, TILE, TILE);
+                    let sheet = Sheet::GardenLoose;
+                    assets.sheets.fill_from(sheet, 0, area, 0.0, WHITE);
+                }
+                Tile::Thorns => draw_thorn_tile(assets, x, y, n, garden.time),
+            }
+        }
+    }
+    draw_junk(garden, assets, first, last);
+    draw_rims(garden, assets, first, last);
+    // Grass last: its lumps hang over the neighbouring tiles.
+    for row in 1..ROOM_ROWS as i32 + 1 {
+        for col in first..=last {
+            if room.tile(col, row) == Tile::Soil && room.tile(col, row - 1) == Tile::Air {
+                let top = row as f32 * TILE - GRASS_RISE;
+                let area = Rect::new(col as f32 * TILE, top, TILE, 28.0);
+                assets.sheets.fill(Sheet::GardenGrass, 0, area, WHITE);
             }
         }
     }
 }
 
-fn draw_soil_tile(garden: &GardenState, col: i32, row: i32, x: f32, y: f32, n: f32) {
-    let open_above = garden.room.tile(col, row - 1) != Tile::Soil && row > 0;
-    let base = if (col + row) % 2 == 0 { 92.0 } else { 88.0 };
-    let depth = if open_above { 14.0 } else { 0.0 };
-    let v = base + depth + n * 6.0;
-    draw_rectangle(
-        x,
-        y,
-        TILE,
-        TILE,
-        Color::from_rgba(v as u8, (v * 0.63) as u8, (v * 0.46) as u8, 255),
-    );
-    if n > 0.72 {
-        draw_circle(
-            x + 4.0 + n * 7.0,
-            y + 9.0,
-            1.6 + (n - 0.7) * 5.0,
-            Color::from_rgba(134, 108, 88, 255),
-        );
-    } else if n < 0.18 {
-        draw_rectangle(
-            x + 3.0 + n * 30.0,
-            y + 6.0,
-            4.0,
-            2.0,
-            Color::from_rgba(62, 38, 30, 255),
-        );
-    }
-    // Dark inner edges toward open space give the tunnels a readable outline.
-    let edge = Color::from_rgba(50, 30, 27, 255);
-    if garden.room.tile(col - 1, row) == Tile::Air {
-        draw_rectangle(x, y, 2.0, TILE, edge);
-    }
-    if garden.room.tile(col + 1, row) == Tile::Air {
-        draw_rectangle(x + TILE - 2.0, y, 2.0, TILE, edge);
-    }
-    if garden.room.tile(col, row + 1) == Tile::Air {
-        draw_rectangle(x, y + TILE - 2.0, TILE, 2.0, edge);
-    }
-    if open_above && garden.room.tile(col, row - 1) == Tile::Air {
-        draw_rectangle(x, y, TILE, 4.0, Color::from_rgba(94, 132, 58, 255));
-        draw_rectangle(x, y, TILE, 1.5, Color::from_rgba(142, 184, 84, 255));
-        for i in 0..3 {
-            let k = tile_noise(col * 3 + i, row);
-            draw_rectangle(
-                x + 1.0 + i as f32 * 5.0,
-                y + 4.0,
-                2.5,
-                1.0 + k * 3.5,
-                Color::from_rgba(94, 132, 58, 255),
-            );
+/// How far the grass stands above the walkable line.
+const GRASS_RISE: f32 = 5.0;
+
+fn draw_soil_tile(garden: &GardenState, assets: &AssetManager, col: i32, row: i32, x: f32, y: f32) {
+    let area = Rect::new(x, y, TILE, TILE);
+    // Soil next to open space catches light, everything deeper sinks into shadow.
+    let open = |reach: i32| {
+        (-reach..=reach)
+            .any(|dy| (-reach..=reach).any(|dx| garden.room.tile(col + dx, row + dy) == Tile::Air))
+    };
+    let v = if open(1) {
+        1.0
+    } else if open(2) {
+        0.82
+    } else if open(3) {
+        0.66
+    } else {
+        0.52
+    };
+    let tint = Color::new(v, v, v, 1.0);
+    let sheet = Sheet::GardenSoil;
+    assets.sheets.fill_from(sheet, 0, area, 0.0, tint);
+}
+
+/// Crumbling edges hang over the straight walls and ceilings of the tunnels.
+fn draw_rims(garden: &GardenState, assets: &AssetManager, first: i32, last: i32) {
+    let room = &garden.room;
+    for row in 0..ROOM_ROWS as i32 + 1 {
+        for col in first..=last {
+            if room.tile(col, row) != Tile::Soil {
+                continue;
+            }
+            let (x, y) = (col as f32 * TILE, row as f32 * TILE);
+            if room.tile(col, row + 1) == Tile::Air {
+                let area = Rect::new(x, y + TILE - 5.0, TILE, 9.0);
+                assets.sheets.fill(Sheet::GardenCeiling, 0, area, WHITE);
+            }
+            for (dx, edge) in [(-1, x), (1, x + TILE)] {
+                if room.tile(col + dx, row) == Tile::Air {
+                    let pose = Pose {
+                        flip: dx > 0,
+                        ..Default::default()
+                    };
+                    let (at, piece) = (vec2(edge, y), row.rem_euclid(8) as u32);
+                    assets
+                        .sheets
+                        .draw(Sheet::GardenWall, piece, at, vec2(4.0, 0.0), pose);
+                }
+            }
         }
     }
 }
 
-/// Crumbly, lighter soil that Jakob's front half can dig through.
-fn draw_loose_tile(x: f32, y: f32, n: f32) {
-    draw_rectangle(x, y, TILE, TILE, Color::from_rgba(150, 108, 70, 255));
-    for i in 0..5 {
-        let k = (n * 13.0 + i as f32 * 0.37).fract();
-        let j = (n * 29.0 + i as f32 * 0.61).fract();
-        let tone = if i % 2 == 0 {
-            Color::from_rgba(186, 142, 96, 255)
-        } else {
-            Color::from_rgba(112, 76, 50, 255)
-        };
-        draw_circle(x + 2.5 + k * 11.0, y + 2.5 + j * 11.0, 1.4 + k * 1.2, tone);
+/// Lost things that lie in the soil, wherever nothing open is near.
+fn draw_junk(garden: &GardenState, assets: &AssetManager, first: i32, last: i32) {
+    let room = &garden.room;
+    let buried = |col: i32, row: i32| {
+        (-1..=1).all(|dy| (-1..=1).all(|dx| room.tile(col + dx, row + dy) == Tile::Soil))
+    };
+    // One place in every patch of 7x4 tiles, so that finds never overlap.
+    for patch_row in 0..=ROOM_ROWS as i32 / 4 {
+        for patch in first.div_euclid(7) - 1..=last.div_euclid(7) {
+            let n = tile_noise(patch, patch_row + 90 + garden.room_index as i32 * 7);
+            let col = patch * 7 + 1 + (n * 5.0) as i32;
+            let row = patch_row * 4 + 1 + (n * 41.0) as i32 % 3;
+            if !buried(col, row) {
+                continue;
+            }
+            let pose = Pose {
+                rotation: (n * 97.0).sin() * 0.9,
+                tint: Color::from_rgba(118, 100, 100, 255),
+                ..Default::default()
+            };
+            let at = vec2(col as f32 + 0.5, row as f32 + 0.5) * TILE;
+            let find = JUNK_FRAME + (n * 977.0) as u32 % 6;
+            assets
+                .sheets
+                .draw(Sheet::GardenParts, find, at, PART_MIDDLE, pose);
+        }
     }
 }
 
-fn draw_thorn_tile(x: f32, y: f32, n: f32, time: f32) {
-    draw_rectangle(x, y + 4.0, TILE, 12.0, Color::from_rgba(38, 24, 30, 255));
-    let sway = (time * 1.4 + x * 0.05).sin() * 0.8;
-    for i in 0..3 {
-        let bx = x + 2.5 + i as f32 * 5.5;
-        let tip = y - 1.0 + ((n * 7.0 + i as f32 * 2.3) % 4.0);
-        draw_triangle(
-            vec2(bx - 2.6, y + TILE),
-            vec2(bx + 2.6, y + TILE),
-            vec2(bx + sway, tip),
-            Color::from_rgba(158, 58, 92, 255),
-        );
-        draw_line(
-            bx,
-            y + TILE,
-            bx + sway,
-            tip,
-            1.0,
-            Color::from_rgba(228, 130, 150, 255),
-        );
-    }
+fn draw_thorn_tile(assets: &AssetManager, x: f32, y: f32, n: f32, time: f32) {
+    let pit = Rect::new(x, y + 5.0, TILE, TILE - 5.0);
+    let shade = Color::from_rgba(96, 80, 96, 255);
+    assets
+        .sheets
+        .fill_from(Sheet::GardenSoil, 0, pit, 0.0, shade);
+    let pose = Pose {
+        flip: n > 0.5,
+        rotation: (time * 1.4 + x * 0.05).sin() * 0.05,
+        ..Default::default()
+    };
+    let frame = THORN_FRAME + (n * 30.0) as u32 % 3;
+    let at = vec2(x + TILE * 0.5, y + TILE);
+    assets
+        .sheets
+        .draw(Sheet::GardenParts, frame, at, PART_FOOT, pose);
 }
 
-/// Shape shared by a pebble and its gate, so pairs are recognizable without color:
-/// a disc for the first channel, a diamond for the second.
-fn draw_channel_mark(x: f32, y: f32, r: f32, channel: u8, color: Color) {
-    if channel == 0 {
-        draw_circle(x, y, r + 1.5, OUTLINE);
-        draw_circle(x, y, r, color);
-    } else {
-        draw_poly(x, y, 4, r + 2.8, 0.0, OUTLINE);
-        draw_poly(x, y, 4, r + 1.0, 0.0, color);
-    }
-}
-
-fn draw_plates_and_gates(garden: &GardenState) {
+/// Pebbles and gates of one channel share a gem, round amber or a blue crystal, so that pairs are
+/// recognizable by shape as well as by color.
+fn draw_pebbles(garden: &GardenState, assets: &AssetManager) {
     for plate in &garden.room.plates {
         let r = plate.rect;
-        let col = channel_color(plate.channel);
-        let sink = if plate.pressed { 2.5 } else { 0.0 };
-        draw_rectangle(r.x + 1.0, r.y - 2.0 + sink, r.w - 2.0, 6.0, OUTLINE);
-        draw_rectangle(r.x + 2.0, r.y - 1.0 + sink, r.w - 4.0, 5.0, col);
-        draw_rectangle(
-            r.x + 4.0,
-            r.y - 1.0 + sink,
-            r.w - 8.0,
-            1.2,
-            Color::new(1.0, 1.0, 1.0, 0.5),
-        );
-        draw_channel_mark(r.center().x, r.y - 9.0 + sink, 3.6, plate.channel, col);
+        let sink = if plate.pressed { 3.5 } else { 0.0 };
+        let glow = if plate.pressed {
+            Color::from_rgba(150, 140, 150, 255)
+        } else {
+            WHITE
+        };
+        for i in 0..(r.w / TILE).round() as i32 {
+            let pose = Pose {
+                flip: i % 2 == 1,
+                tint: glow,
+                ..Default::default()
+            };
+            let at = vec2(r.x + (i as f32 + 0.5) * TILE, r.bottom() + 1.0 + sink);
+            let frame = PEBBLE_FRAME + plate.channel as u32;
+            assets
+                .sheets
+                .draw(Sheet::GardenParts, frame, at, PART_FOOT, pose);
+        }
     }
+}
+
+/// Braided roots that pull up into the ceiling.
+fn draw_gates(garden: &GardenState, assets: &AssetManager) {
+    const BRAID: f32 = 64.0;
     for gate in &garden.room.gates {
         let r = gate.rect;
-        let h = r.h * (1.0 - gate.openness * 0.92);
-        let col = channel_color(gate.channel);
-        // Three woven roots that pull up into the ceiling.
-        for i in 0..3 {
-            let phase = i as f32 * 2.1;
-            let mut prev = vec2(r.x + 8.0 + phase.sin() * 5.0, r.y);
-            let steps = 8;
-            for s in 1..=steps {
-                let t = s as f32 / steps as f32;
-                let p = vec2(r.x + 8.0 + (phase + t * 7.0).sin() * 5.0, r.y + h * t);
-                draw_line(prev.x, prev.y, p.x, p.y, 6.0, OUTLINE);
-                draw_line(
-                    prev.x,
-                    prev.y,
-                    p.x,
-                    p.y,
-                    3.6,
-                    Color::from_rgba(146, 98, 62, 255),
+        let area = Rect::new(r.x, r.y, r.w, r.h * (1.0 - gate.openness * 0.92));
+        let top = area.bottom() - BRAID;
+        let frame = gate.channel as u32;
+        assets
+            .sheets
+            .fill_from(Sheet::GardenGate, frame, area, top, WHITE);
+    }
+}
+
+fn draw_exit(garden: &GardenState, assets: &AssetManager) {
+    let c = garden.room.exit.center();
+    let pulse = (garden.time * 2.2).sin() * 1.5;
+    let glow = Color::from_rgba(255, 226, 140, 26);
+    for r in [42.0, 34.0, 27.0] {
+        draw_circle(c.x, c.y, r + pulse, glow);
+    }
+    let at = vec2(c.x, c.y - 1.0);
+    assets.sheets.draw(
+        Sheet::GardenParts,
+        EXIT_FRAME,
+        at,
+        PART_MIDDLE,
+        Pose::default(),
+    );
+}
+
+fn draw_mushrooms(garden: &GardenState, assets: &AssetManager) {
+    for m in &garden.room.mushrooms {
+        let feet = vec2(m.feet.x, m.feet.y);
+        if m.lit {
+            for r in [30.0, 20.0] {
+                draw_circle(
+                    feet.x,
+                    feet.y - 18.0,
+                    r,
+                    Color::from_rgba(255, 215, 110, 34),
                 );
-                prev = p;
             }
         }
-        draw_channel_mark(r.x + 8.0, r.y + h * 0.5, 5.0, gate.channel, col);
+        let frame = MUSHROOM_FRAME + m.lit as u32;
+        let anchor = vec2(22.0, 34.0);
+        assets
+            .sheets
+            .draw(Sheet::GardenMobs, frame, feet, anchor, Pose::default());
     }
 }
 
-fn draw_exit(garden: &GardenState) {
-    let r = garden.room.exit;
-    let c = r.center();
-    let pulse = (garden.time * 2.2).sin() * 1.5;
-    let glow = Color::from_rgba(255, 226, 140, 40);
-    draw_circle(c.x, c.y + 2.0, 30.0 + pulse, glow);
-    draw_circle(c.x, c.y + 2.0, 22.0 + pulse, glow);
-    draw_ellipse(c.x, c.y, 14.0, 18.0, 0.0, OUTLINE);
-    draw_ellipse(
-        c.x,
-        c.y,
-        11.0,
-        15.0,
-        0.0,
-        Color::from_rgba(250, 214, 122, 255),
-    );
-    draw_ellipse(
-        c.x,
-        c.y + 3.0,
-        7.0,
-        10.0,
-        0.0,
-        Color::from_rgba(255, 244, 200, 255),
-    );
-}
-
-fn draw_mushrooms(garden: &GardenState) {
-    for m in &garden.room.mushrooms {
-        let (x, y) = (m.feet.x, m.feet.y);
-        let cap = if m.lit {
-            draw_circle(x, y - 20.0, 24.0, Color::from_rgba(255, 215, 110, 45));
-            Color::from_rgba(255, 205, 96, 255)
-        } else {
-            Color::from_rgba(120, 104, 128, 255)
-        };
-        draw_rectangle(x - 4.0, y - 18.0, 8.0, 18.0, OUTLINE);
-        draw_rectangle(
-            x - 2.5,
-            y - 18.0,
-            5.0,
-            18.0,
-            Color::from_rgba(226, 208, 178, 255),
-        );
-        draw_ellipse(x, y - 19.0, 13.0, 8.0, 0.0, OUTLINE);
-        draw_ellipse(x, y - 20.0, 11.0, 6.0, 0.0, cap);
-        for (dx, dy) in [(-5.0, -20.0), (1.0, -23.0), (6.0, -19.0)] {
-            draw_circle(x + dx, y + dy, 1.5, Color::from_rgba(255, 244, 220, 230));
-        }
-    }
-}
-
-fn draw_dewdrops(garden: &GardenState) {
+fn draw_dewdrops(garden: &GardenState, assets: &AssetManager) {
     for d in garden.room.dewdrops.iter().filter(|d| !d.taken) {
         let y = d.center.y + (garden.time * 2.6 + d.center.x).sin() * 2.0;
-        let x = d.center.x;
-        let body = Color::from_rgba(116, 198, 246, 255);
-        draw_circle(x, y + 1.0, 6.2, OUTLINE);
-        draw_triangle(
-            vec2(x - 5.6, y),
-            vec2(x + 5.6, y),
-            vec2(x, y - 10.5),
-            OUTLINE,
-        );
-        draw_circle(x, y + 1.0, 4.8, body);
-        draw_triangle(vec2(x - 4.2, y), vec2(x + 4.2, y), vec2(x, y - 8.0), body);
-        draw_circle(x - 1.6, y, 1.4, WHITE);
-    }
-}
-
-fn split_key(scheme: ControlScheme) -> &'static str {
-    match scheme {
-        ControlScheme::Standard | ControlScheme::ClassicArrows => "X",
-        ControlScheme::LeftHanded => "A",
+        let pose = Pose {
+            scale: (0.85, 0.85),
+            ..Default::default()
+        };
+        let (at, anchor) = (vec2(d.center.x, y), vec2(22.0, 21.0));
+        assets
+            .sheets
+            .draw(Sheet::GardenMobs, DEWDROP_FRAME, at, anchor, pose);
     }
 }
 
 fn draw_hints(state: &GameState, assets: &AssetManager) {
-    let key = split_key(state.save_data.settings.control_scheme);
+    let key = prompt_label(state, KeyPrompt::Shoot);
     for hint in &state.garden.room.hints {
         let text = hint.text.replace("{T}", key);
         assets.font.draw_text_shadow(
@@ -377,217 +346,146 @@ fn draw_throw_preview(garden: &GardenState) {
     }
 }
 
-fn draw_beetles(garden: &GardenState) {
+fn draw_beetles(garden: &GardenState, assets: &AssetManager) {
     for b in &garden.beetles {
-        let (x, y, dir) = (b.feet.x, b.feet.y, b.facing.sign());
-        let chewing = matches!(b.mood, BeetleMood::Chewing(_));
-        let calm = !b.is_dangerous();
-        let speed = if b.mood == BeetleMood::Lured {
-            22.0
-        } else {
-            12.0
+        let (x, y) = (b.feet.x, b.feet.y);
+        let frame = match b.mood {
+            BeetleMood::Chewing(_) => 6 + (b.anim_time * 14.0) as u32 % 4,
+            _ if !b.is_dangerous() => 10,
+            BeetleMood::Lured => (b.anim_time * 21.0) as u32 % 6,
+            _ => (b.anim_time * 11.0) as u32 % 6,
         };
-        let stride = if calm {
-            0.0
-        } else {
-            (b.anim_time * speed).sin()
+        let pose = Pose {
+            flip: b.facing == Facing::Left,
+            ..Default::default()
         };
-        for (i, lx) in [-8.0, 0.0, 8.0].iter().enumerate() {
-            let s = if i % 2 == 0 { stride } else { -stride };
-            draw_line(x + lx, y - 7.0, x + lx + s * 3.5, y, 2.0, OUTLINE);
-        }
-        let shell = if calm {
-            Color::from_rgba(76, 112, 116, 255)
-        } else {
-            Color::from_rgba(46, 86, 122, 255)
-        };
-        let (cx, cy) = (x - dir * 2.0, y - 11.0);
-        draw_ellipse(cx, cy, 14.0, 10.0, 0.0, OUTLINE);
-        draw_ellipse(cx, cy, 12.4, 8.4, 0.0, shell);
-        draw_ellipse(
-            cx - dir * 2.0,
-            cy - 3.5,
-            7.0,
-            2.4,
-            0.0,
-            Color::new(1.0, 1.0, 1.0, 0.28),
-        );
-        draw_line(cx, cy - 8.0, cx - dir * 3.0, cy + 7.0, 1.2, OUTLINE);
-
-        let bob = if chewing {
-            (b.anim_time * 16.0).sin() * 1.3
-        } else {
-            0.0
-        };
-        let (hx, hy) = (x + dir * 11.0, y - 8.5 + bob);
-        draw_circle(hx, hy, 6.2, OUTLINE);
-        draw_circle(hx, hy, 4.9, Color::from_rgba(108, 62, 74, 255));
-        draw_line(
-            hx + dir * 3.0,
-            hy + 2.0,
-            hx + dir * 8.5,
-            hy + 1.0 + bob,
-            2.0,
-            OUTLINE,
-        );
-        draw_line(
-            hx + dir * 3.0,
-            hy + 4.0,
-            hx + dir * 8.5,
-            hy + 4.5 - bob,
-            2.0,
-            OUTLINE,
-        );
-        if calm {
-            draw_line(hx - 1.0, hy - 1.5, hx + dir * 3.5, hy - 1.5, 1.3, WHITE);
-        } else {
-            draw_circle(
-                hx + dir * 1.8,
-                hy - 1.8,
-                2.0,
-                Color::from_rgba(255, 236, 170, 255),
-            );
-            draw_circle(hx + dir * 2.4, hy - 1.8, 0.9, OUTLINE);
-        }
+        assets
+            .sheets
+            .draw(Sheet::GardenMobs, frame, vec2(x, y), vec2(22.0, 33.5), pose);
         if let BeetleMood::Chewing(chewed) = b.mood {
             let left = 1.0 - chewed / garden.chew_time();
-            draw_rectangle(x - 15.0, y - 34.0, 30.0, 5.0, OUTLINE);
+            draw_rectangle(x - 15.0, y - 40.0, 30.0, 5.0, OUTLINE);
             let col = if left < 0.3 {
                 Color::from_rgba(240, 100, 80, 255)
             } else {
                 Color::from_rgba(250, 205, 100, 255)
             };
-            draw_rectangle(x - 14.0, y - 33.0, 28.0 * left, 3.0, col);
+            draw_rectangle(x - 14.0, y - 39.0, 28.0 * left, 3.0, col);
         }
     }
 }
 
 /// The mole pushes a wall of earth through the whole tunnel; only its front is visible.
-fn draw_mole(garden: &GardenState) {
+fn draw_mole(garden: &GardenState, assets: &AssetManager) {
     let Some(mole) = garden.mole.as_ref().filter(|m| m.awake) else {
         return;
     };
     let eating = mole.snack > 0.0;
     let t = garden.time;
-    let dirt = Color::from_rgba(66, 42, 34, 255);
+    // Churned earth with a ragged front, drawn in strips over a dark rim.
     let wall = mole.x - 58.0;
-    draw_rectangle(wall - 700.0, 32.0, 700.0, 272.0, dirt);
-    for i in 0..15 {
-        let y = 36.0 + i as f32 * 19.0;
-        let wobble = if eating {
+    let strip = |i: i32| {
+        let shake = if eating {
             0.0
         } else {
             (t * 9.0 + i as f32 * 1.7).sin() * 3.0
         };
-        draw_circle(wall + wobble, y, 13.0 + tile_noise(i, 7) * 6.0, dirt);
+        let bulge = (i as f32 * 0.55).sin() * 6.0 + tile_noise(i, 7) * 9.0;
+        Rect::new(
+            wall - 700.0,
+            32.0 + i as f32 * 8.0,
+            700.0 + bulge + shake,
+            8.0,
+        )
+    };
+    for i in 0..34 {
+        let r = strip(i);
+        draw_rectangle(r.x, r.y - 2.0, r.w + 2.5, r.h + 4.0, OUTLINE);
+    }
+    for i in 0..34 {
+        let r = strip(i);
+        let body = Color::from_rgba(150, 140, 150, 255);
+        assets.sheets.fill_from(Sheet::GardenSoil, 0, r, 0.0, body);
+        let front = Rect::new(r.right() - 14.0, r.y, 14.0, r.h);
+        assets
+            .sheets
+            .fill_from(Sheet::GardenSoil, 0, front, 0.0, WHITE);
+    }
+    // Stones that the digging throws ahead.
+    for i in 0..9 {
+        let life = (t * 1.3 + i as f32 * 0.37).fract();
+        if eating {
+            break;
+        }
+        let x = wall + 6.0 + life * (30.0 + tile_noise(i, 3) * 40.0);
+        let y = 60.0 + i as f32 * 21.0 + life * life * 60.0;
+        let size = 2.0 + tile_noise(i, 9) * 2.5;
+        draw_circle(x, y, size + 1.2, OUTLINE);
+        draw_circle(x, y, size, Color::from_rgba(150, 98, 58, 255));
     }
 
-    let bob = (t * if eating { 14.0 } else { 7.0 }).sin() * 2.0;
-    let (x, y) = (mole.x - 40.0, 262.0 + bob);
-    let fur = Color::from_rgba(84, 78, 104, 255);
-    draw_ellipse(x - 8.0, y - 8.0, 45.0, 51.0, 0.0, OUTLINE);
-    draw_ellipse(x - 8.0, y - 8.0, 42.0, 48.0, 0.0, fur);
-    draw_ellipse(
-        x - 14.0,
-        y - 34.0,
-        24.0,
-        12.0,
-        -12.0,
-        Color::from_rgba(116, 108, 140, 255),
-    );
-    // Snout with a star-shaped nose.
-    draw_ellipse(x + 22.0, y + 2.0, 20.0, 13.0, 0.0, OUTLINE);
-    draw_ellipse(
-        x + 21.0,
-        y + 2.0,
-        18.0,
-        11.0,
-        0.0,
-        Color::from_rgba(150, 128, 142, 255),
-    );
-    for i in 0..7 {
-        let a = i as f32 * std::f32::consts::TAU / 7.0 + t * 0.8;
-        let tip = vec2(x + 37.0 + a.cos() * 7.0, y + a.sin() * 7.0);
-        draw_line(
-            x + 37.0,
-            y,
-            tip.x,
-            tip.y,
-            3.5,
-            Color::from_rgba(236, 130, 140, 255),
-        );
-    }
-    // Tiny eyes: squinting while hunting, happily closed while eating.
-    let eye = vec2(x + 8.0, y - 18.0);
-    if eating {
-        draw_line(eye.x - 4.0, eye.y, eye.x + 4.0, eye.y, 2.0, OUTLINE);
+    let frame = if eating {
+        4 + (t * 12.0) as u32 % 4
     } else {
-        draw_circle(eye.x, eye.y, 3.4, Color::from_rgba(255, 226, 130, 255));
-        draw_circle(eye.x + 1.2, eye.y, 1.5, OUTLINE);
-        draw_line(
-            eye.x - 6.0,
-            eye.y - 6.0,
-            eye.x + 5.0,
-            eye.y - 3.0,
-            2.5,
-            OUTLINE,
-        );
-    }
-    // Digging claws.
-    let swing = if eating { 0.0 } else { (t * 11.0).sin() * 9.0 };
-    for (side, offset) in [(1.0, 26.0), (-1.0, -50.0)] {
-        let (px, py) = (x + 14.0, y + offset + swing * side);
-        draw_circle(px, py, 12.0, OUTLINE);
-        draw_circle(px, py, 10.0, fur);
-        for i in 0..4 {
-            let cy = py - 8.0 + i as f32 * 5.3;
-            draw_triangle(
-                vec2(px + 7.0, cy - 2.2),
-                vec2(px + 7.0, cy + 2.2),
-                vec2(px + 19.0, cy),
-                Color::from_rgba(240, 226, 196, 255),
-            );
-        }
-    }
+        (t * 9.0) as u32 % 4
+    };
+    // The star nose marks the front that catches Jakob.
+    let nose = vec2(mole.x, 264.0);
+    assets.sheets.draw(
+        Sheet::GardenMole,
+        frame,
+        nose,
+        vec2(118.0, 68.0),
+        Pose::default(),
+    );
 }
 
-/// Draws a chain of round body segments with one shared outline.
-fn draw_segments(segments: &[(f32, f32, f32)]) {
+/// Draws a chain of round body rings, the first one at the bottom.
+fn draw_segments(assets: &AssetManager, segments: &[(f32, f32, f32)]) {
     for &(x, y, r) in segments {
-        draw_circle(x, y, r + 1.4, OUTLINE);
-    }
-    for &(x, y, r) in segments {
-        draw_circle(x, y, r, BODY);
-    }
-    for &(x, y, r) in segments {
-        draw_ellipse(x - 0.4, y - r * 0.42, r * 0.62, r * 0.34, 0.0, BODY_LIGHT);
+        let size = (r + 1.4) / 6.8;
+        let pose = Pose {
+            scale: (size, size),
+            ..Default::default()
+        };
+        assets
+            .sheets
+            .draw(Sheet::GardenWorm, 2, vec2(x, y), vec2(13.0, 14.0), pose);
     }
 }
 
 /// The two leaves growing from the rear end, also the look of the loose rear half.
-fn draw_sprout(x: f32, y: f32, dir: f32, sway: f32) {
-    let top = vec2(x - dir * 2.0 + sway, y - 7.0);
-    draw_line(x, y, top.x, top.y, 1.8, Color::from_rgba(76, 120, 46, 255));
-    draw_ellipse(top.x - 3.6, top.y - 0.8, 4.2, 2.1, 22.0, LEAF);
-    draw_ellipse(top.x + 3.6, top.y - 1.4, 4.2, 2.1, -22.0, LEAF);
+fn draw_sprout(assets: &AssetManager, x: f32, y: f32, dir: f32, sway: f32) {
+    let pose = Pose {
+        flip: dir < 0.0,
+        scale: (0.75, 0.75),
+        rotation: sway * 0.12,
+        ..Default::default()
+    };
+    assets
+        .sheets
+        .draw(Sheet::GardenWorm, 3, vec2(x, y), vec2(13.0, 23.0), pose);
 }
 
-fn draw_tail(garden: &GardenState) {
+fn draw_tail(garden: &GardenState, assets: &AssetManager) {
     let Some(tail) = &garden.tail else {
         return;
     };
     let wiggle = (garden.time * 9.0).sin();
     let press = 1.0 - tail.squash * 0.35;
     let (x, y) = (tail.feet.x, tail.feet.y);
-    draw_sprout(x - 6.0, y - 9.0 * press, 1.0, wiggle * 1.6);
-    draw_segments(&[
-        (x - 6.0, y - 4.6 * press - wiggle.max(0.0), 4.0),
-        (x, y - 5.6 * press, 5.0 * press),
-        (x + 6.0, y - 4.9 * press - (-wiggle).max(0.0), 4.4),
-    ]);
+    draw_sprout(assets, x - 6.0, y - 9.0 * press, 1.0, wiggle * 1.6);
+    draw_segments(
+        assets,
+        &[
+            (x - 6.0, y - 4.6 * press - wiggle.max(0.0), 4.0),
+            (x, y - 5.6 * press, 5.0 * press),
+            (x + 6.0, y - 4.9 * press - (-wiggle).max(0.0), 4.4),
+        ],
+    );
 }
 
-fn draw_worm(w: &Worm) {
+fn draw_worm(w: &Worm, assets: &AssetManager) {
     if w.invuln > 0.0 && (w.invuln * 14.0) as i32 % 2 == 0 {
         return;
     }
@@ -615,14 +513,23 @@ fn draw_worm(w: &Worm) {
                 (x + dx * dir, y - (r + 0.6 + hump(i as f32)) * flat, r)
             })
             .collect();
-        draw_sprout(segs[0].0, segs[0].1 - 3.0, dir, (w.anim_time * 4.0).sin());
-        draw_segments(&segs);
+        draw_sprout(
+            assets,
+            segs[0].0,
+            segs[0].1 - 3.0,
+            dir,
+            (w.anim_time * 4.0).sin(),
+        );
+        draw_segments(assets, &segs);
         vec2(x + dir * 8.0, y - 13.0 * flat)
     } else {
-        draw_segments(&[(x - dir * 4.0, y - (4.4 + hump(0.0)) * flat, 3.8)]);
+        draw_segments(
+            assets,
+            &[(x - dir * 4.0, y - (4.4 + hump(0.0)) * flat, 3.8)],
+        );
         vec2(x + dir * 1.5, y - 9.0 * flat)
     };
-    draw_head(head, dir, w);
+    draw_head(assets, head, dir, w);
 
     if w.regrow > 0.0 {
         let t = (w.regrow / REGROW_TIME).clamp(0.0, 1.0);
@@ -631,47 +538,25 @@ fn draw_worm(w: &Worm) {
     }
 }
 
-fn draw_head(head: macroquad::prelude::Vec2, dir: f32, w: &Worm) {
-    let r = 5.6;
-    draw_circle(head.x, head.y, r + 1.4, OUTLINE);
-    draw_circle(head.x - dir * 1.0, head.y + 4.6, 4.6, OUTLINE);
-    draw_circle(head.x, head.y, r, BODY);
-    draw_ellipse(head.x + dir * 2.4, head.y + 2.4, 2.8, 2.0, 0.0, BODY_LIGHT);
-
-    // Knitted scarf with a loose end that lags behind the movement.
-    draw_rectangle(head.x - 5.0 - dir, head.y + 4.2, 10.0, 3.4, SCARF);
+fn draw_head(assets: &AssetManager, head: macroquad::prelude::Vec2, dir: f32, w: &Worm) {
+    // Loose end of the knitted scarf, lags behind the movement.
     let flutter = (w.anim_time * 10.0).sin() * 1.5 - w.vel.x.abs() * 0.012;
-    draw_line(
-        head.x - dir * 4.5,
-        head.y + 5.6,
-        head.x - dir * 11.0,
-        head.y + 8.0 + flutter,
-        3.0,
-        SCARF,
-    );
+    let from = vec2(head.x - dir * 4.5, head.y + 6.0);
+    let to = vec2(head.x - dir * 11.5, head.y + 8.5 + flutter);
+    draw_line(from.x, from.y, to.x, to.y, 5.4, OUTLINE);
+    draw_line(from.x, from.y, to.x, to.y, 3.0, SCARF);
 
-    // Small friendly face.
-    let blink = (w.anim_time % 3.4) > 3.25;
-    let (ex, ey) = (head.x + dir * 2.6, head.y + 0.6);
-    if blink || w.regrow > 0.0 {
-        draw_line(ex - 1.4, ey, ex + 1.4, ey, 1.3, OUTLINE);
-    } else {
-        draw_circle(ex, ey, 1.5, OUTLINE);
-        draw_circle(ex + 0.5, ey - 0.5, 0.5, WHITE);
-    }
-
-    // Acorn-cap hat.
-    let brim_y = head.y - 4.0;
-    draw_ellipse(head.x - dir * 0.6, brim_y - 1.6, 8.0, 5.4, 0.0, OUTLINE);
-    draw_ellipse(head.x - dir * 0.6, brim_y - 2.0, 6.7, 4.2, 0.0, HAT_CAP);
-    draw_rectangle(head.x - 7.0 - dir * 0.6, brim_y - 0.8, 14.0, 2.6, HAT_RIM);
-    draw_line(
-        head.x - dir * 0.6,
-        brim_y - 6.0,
-        head.x - dir * 2.4,
-        brim_y - 9.5,
-        2.0,
-        HAT_CAP,
+    let blink = (w.anim_time % 3.4) > 3.25 || w.regrow > 0.0;
+    let pose = Pose {
+        flip: dir < 0.0,
+        ..Default::default()
+    };
+    assets.sheets.draw(
+        Sheet::GardenWorm,
+        blink as u32,
+        head,
+        vec2(13.0, 17.0),
+        pose,
     );
 }
 
@@ -775,62 +660,36 @@ fn set_scene_camera(view_w: f32, viewport: (i32, i32, i32, i32), zoom: f32, focu
 }
 
 /// Evening garden with flowers and a big Jakob, used by the title page and the ending.
-pub(super) fn draw_surface(state: &GameState, view_w: f32, viewport: (i32, i32, i32, i32)) {
+pub(super) fn draw_surface(
+    state: &GameState,
+    assets: &AssetManager,
+    view_w: f32,
+    viewport: (i32, i32, i32, i32),
+) {
     let t = state.sim_time;
     let ending = state.screen == GameScreen::LevelClear;
     set_scene_camera(view_w, viewport, 1.0, (view_w * 0.5, VIRTUAL_HEIGHT * 0.5));
 
-    // Sky in soft bands, darker at dusk on the title page.
-    for i in 0..12 {
-        let k = i as f32 / 11.0;
-        let (top, low) = if ending {
-            ([112.0, 178.0, 214.0], [252.0, 226.0, 170.0])
-        } else {
-            ([62.0, 58.0, 104.0], [244.0, 164.0, 112.0])
-        };
-        let mix = |c: usize| (top[c] + (low[c] - top[c]) * k) as u8;
-        let col = Color::from_rgba(mix(0), mix(1), mix(2), 255);
-        draw_rectangle(0.0, i as f32 * 22.0, view_w, 22.5, col);
-    }
-    // Kept clear of the texts, also in the narrow 4:3 view.
-    let sun = if ending {
-        vec2(view_w * 0.1, 66.0)
+    // The picture keeps its sun at the right edge, also in the narrow 4:3 view.
+    let tint = if ending {
+        WHITE
     } else {
-        vec2(view_w * 0.78, 196.0)
+        Color::from_rgba(214, 200, 224, 255)
     };
-    draw_circle(sun.x, sun.y, 44.0, Color::from_rgba(255, 232, 160, 60));
-    draw_circle(sun.x, sun.y, 30.0, Color::from_rgba(255, 236, 170, 255));
-
-    let hill = |x: f32, y: f32, w: f32, h: f32, c: Color| draw_ellipse(x, y, w, h, 0.0, c);
-    hill(
-        view_w * 0.2,
-        280.0,
-        260.0,
-        70.0,
-        Color::from_rgba(94, 124, 88, 255),
-    );
-    hill(
-        view_w * 0.8,
-        286.0,
-        300.0,
-        60.0,
-        Color::from_rgba(80, 112, 76, 255),
-    );
+    let pose = Pose {
+        tint,
+        ..Default::default()
+    };
+    let at = vec2(view_w - 640.0, 0.0);
+    assets
+        .sheets
+        .draw(Sheet::GardenMeadow, 0, at, Vec2::ZERO, pose);
     let ground_y = 272.0;
-    draw_rectangle(
-        0.0,
-        ground_y,
-        view_w,
-        90.0,
-        Color::from_rgba(104, 68, 48, 255),
-    );
-    draw_rectangle(
-        0.0,
-        ground_y,
-        view_w,
-        8.0,
-        Color::from_rgba(94, 142, 58, 255),
-    );
+    let soil = Rect::new(0.0, ground_y, view_w, 90.0);
+    let shade = Color::from_rgba(200, 190, 190, 255);
+    assets.sheets.fill(Sheet::GardenSoil, 0, soil, shade);
+    let grass = Rect::new(0.0, ground_y - GRASS_RISE, view_w, 28.0);
+    assets.sheets.fill(Sheet::GardenGrass, 0, grass, WHITE);
 
     for i in 0..(view_w / 13.0) as i32 + 1 {
         let n = tile_noise(i, 5);
@@ -838,26 +697,19 @@ pub(super) fn draw_surface(state: &GameState, view_w: f32, viewport: (i32, i32, 
         let sway = (t * 1.6 + i as f32 * 0.7).sin() * 2.5;
         let blade = 9.0 + n * 11.0;
         draw_line(x, ground_y + 2.0, x + sway, ground_y - blade, 2.0, LEAF);
-        if n > 0.62 {
-            let top = vec2(x + sway, ground_y - blade - 5.0);
-            let petals = if i % 2 == 0 {
-                Color::from_rgba(244, 140, 160, 255)
-            } else {
-                Color::from_rgba(250, 236, 220, 255)
+        if n > 0.55 {
+            let pose = Pose {
+                flip: i % 2 == 0,
+                rotation: sway * 0.03,
+                scale: (1.0, 0.75 + n * 0.4),
+                ..Default::default()
             };
-            for p in 0..5 {
-                let a = p as f32 * std::f32::consts::TAU / 5.0 + n;
-                draw_circle(top.x + a.cos() * 4.0, top.y + a.sin() * 4.0, 2.8, petals);
-            }
-            draw_circle(top.x, top.y, 2.4, Color::from_rgba(250, 200, 84, 255));
+            let frame = FLOWER_FRAME + (n * 90.0) as u32 % 3;
+            let at = vec2(x, ground_y + 3.0);
+            assets
+                .sheets
+                .draw(Sheet::GardenParts, frame, at, PART_FOOT, pose);
         }
-        let k = tile_noise(i, 9);
-        draw_circle(
-            x,
-            ground_y + 22.0 + k * 60.0,
-            1.5 + k * 2.0,
-            Color::from_rgba(138, 104, 78, 255),
-        );
     }
 
     if !ending {
@@ -882,7 +734,7 @@ pub(super) fn draw_surface(state: &GameState, view_w: f32, viewport: (i32, i32, 
         jakob.feet.y = -hop * 9.0;
         jakob.on_ground = hop <= 0.0;
     }
-    draw_worm(&jakob);
+    draw_worm(&jakob, assets);
 }
 
 fn draw_menu(assets: &AssetManager, items: &[String], cursor: usize, x: f32, y: f32) {
@@ -923,7 +775,7 @@ pub(super) fn draw_garden_title(state: &GameState, assets: &AssetManager, view_w
     ];
     draw_menu(assets, &items, state.menu_cursor, view_w * 0.6, 128.0);
     if state.menu_cursor == 0 {
-        let key = split_key(state.save_data.settings.control_scheme);
+        let key = prompt_label(state, KeyPrompt::Shoot);
         let help = [
             format!("{key}: HINTERTEIL WERFEN ODER ANSETZEN"),
             format!("HOCH + {key}: STEIL     RUNTER + {key}: ABLEGEN"),

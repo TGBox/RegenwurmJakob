@@ -4,6 +4,10 @@
 use super::math::{Rect, Vec2};
 use super::player::Facing;
 
+const MOLD_SPORE_TRIGGER_RANGE: f32 = 120.0;
+/// Shooters visibly wind up for this long before every shot (seconds).
+pub const SHOT_WINDUP: f32 = 0.3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectileKind {
     Plasma,
@@ -18,6 +22,12 @@ pub enum ProjectileKind {
     Spore,
     /// Sprouting potato eye hurled by the tuber king.
     Sprout,
+    /// Punched-out disc of paper that rains down.
+    Paper,
+    /// Soup on its way; turns into a `Puddle` where it hits the ground.
+    SoupBomb,
+    /// Hot soup on the floor, stays for a while.
+    Puddle,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,9 +83,14 @@ pub struct Enemy {
     pub attack_cooldown: f32,
     pub flash_timer: f32,
     pub alive: bool,
+    /// Seconds a defeated enemy still tumbles off the screen.
+    pub tumble: f32,
     pub score_value: u32,
     pub aggro: bool,
 }
+
+/// Length of the exit of a defeated enemy in seconds.
+pub const TUMBLE_TIME: f32 = 1.1;
 
 impl Enemy {
     pub fn new(
@@ -126,9 +141,34 @@ impl Enemy {
             attack_cooldown: 1.0,
             flash_timer: 0.0,
             alive: true,
+            tumble: 0.0,
             score_value,
             aggro: false,
         }
+    }
+
+    /// Range in which a shooter fires and the pause between its shots.
+    pub fn shot_timing(&self) -> Option<(f32, f32)> {
+        match self.kind {
+            EnemyKind::Snowman => Some((340.0, 1.9)),
+            EnemyKind::Eyeball => Some((330.0, 2.0)),
+            EnemyKind::MoldSpore => Some((MOLD_SPORE_TRIGGER_RANGE, 2.6)),
+            _ => None,
+        }
+    }
+
+    /// Where shots and head attacks hit: the visible figure, larger than the touching body.
+    pub fn hurtbox(&self) -> Rect {
+        let b = self.bounds();
+        // How far the head rises above the touching body.
+        let head = match self.kind {
+            EnemyKind::GuardDog => 32.0,
+            EnemyKind::Snowman => 25.0,
+            EnemyKind::LabMutant => 16.0,
+            EnemyKind::Woodlouse => 6.0,
+            _ => 12.0,
+        };
+        Rect::new(b.x - 7.0, b.y - head, b.w + 14.0, b.h + head + 2.0)
     }
 
     pub fn bounds(&self) -> Rect {
@@ -157,6 +197,8 @@ impl Enemy {
         self.flash_timer = 0.12;
         if self.hp <= 0 {
             self.alive = false;
+            self.tumble = TUMBLE_TIME;
+            self.vel = Vec2::new(-self.facing.sign() * 130.0, -330.0);
             true
         } else {
             if self.kind == EnemyKind::Woodlouse {
@@ -214,6 +256,100 @@ impl TireStack {
             rect: Rect::new(x, y, w, h),
             compression: 0.0,
         }
+    }
+}
+
+/// Drain that starts in a toilet: whoever jumps in is flushed along the path and spat out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlushPipe {
+    /// Corners from the bowl to the outlet, connected by straight pieces.
+    pub path: Vec<Vec2>,
+}
+
+impl FlushPipe {
+    /// Height of the bowl above the ground.
+    pub const BOWL_HEIGHT: f32 = 30.0;
+
+    pub fn new(path: Vec<Vec2>) -> Self {
+        Self { path }
+    }
+
+    pub fn bowl(&self) -> Rect {
+        Rect::from_center(self.path[0], 46.0, 14.0)
+    }
+
+    /// Place and direction after `way` pixels, `None` behind the outlet.
+    pub fn at(&self, mut way: f32) -> Option<(Vec2, Vec2)> {
+        for leg in self.path.windows(2) {
+            let length = leg[0].distance(leg[1]);
+            let dir = (leg[1] - leg[0]).normalized_or_zero();
+            if way < length {
+                return Some((leg[0] + dir * way, dir));
+            }
+            way -= length;
+        }
+        None
+    }
+
+    /// The outlet and the direction it points to.
+    pub fn outlet(&self) -> (Vec2, Vec2) {
+        let (last, before) = (
+            self.path[self.path.len() - 1],
+            self.path[self.path.len() - 2],
+        );
+        (last, (last - before).normalized_or_zero())
+    }
+}
+
+/// Speaking trumpet in the ground: takes a breath, then blows everybody above it upwards.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trumpet {
+    /// Middle of its foot on the ground.
+    pub pos: Vec2,
+    pub timer: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrumpetState {
+    Asleep,
+    BreathingIn,
+    Blowing,
+}
+
+impl Trumpet {
+    const CYCLE: f32 = 3.0;
+    const WAKES_AT: f32 = 1.1;
+    pub const BLOWS_AT: f32 = 1.7;
+    /// Height of the column of air above the ground.
+    pub const REACH: f32 = 270.0;
+
+    pub fn new(pos: Vec2, timer: f32) -> Self {
+        Self { pos, timer }
+    }
+
+    pub fn state(&self) -> TrumpetState {
+        match self.timer {
+            t if t < Self::WAKES_AT => TrumpetState::Asleep,
+            t if t < Self::BLOWS_AT => TrumpetState::BreathingIn,
+            _ => TrumpetState::Blowing,
+        }
+    }
+
+    pub fn column(&self) -> Rect {
+        let half = 27.0;
+        Rect::new(
+            self.pos.x - half,
+            self.pos.y - Self::REACH,
+            half * 2.0,
+            Self::REACH,
+        )
+    }
+
+    /// Returns `true` in the moment it starts to blow.
+    pub fn update(&mut self, dt: f32) -> bool {
+        let before = self.state();
+        self.timer = (self.timer + dt) % Self::CYCLE;
+        before == TrumpetState::BreathingIn && self.state() == TrumpetState::Blowing
     }
 }
 
@@ -320,11 +456,89 @@ pub struct MovingPlatform {
     pub speed: f32,
     pub t: f32,
     pub forward: bool,
+    /// Cabin of a paternoster: circles up at `start.x`, over the top and down at `end.x`.
+    pub circles: bool,
+    /// Leaf on the sludge: goes down from `start` to `end` under Jakob and comes up without him.
+    pub sinks: bool,
     pub pos: Vec2,
     pub prev_pos: Vec2,
 }
 
 impl MovingPlatform {
+    /// All cabins of a paternoster between its lower left and its upper right corner.
+    pub fn paternoster(low_left: Vec2, high_right: Vec2) -> Vec<Self> {
+        const SPEED: f32 = 78.0;
+        const SPACING: f32 = 165.0;
+        let cabin = Self {
+            circles: true,
+            ..Self::new(low_left, high_right, Vec2::new(84.0, 16.0), SPEED)
+        };
+        let count = (cabin.round_trip() / SPACING).floor().max(2.0);
+        (0..count as u32)
+            .map(|i| {
+                let mut cabin = cabin.clone();
+                cabin.t = i as f32 / count;
+                cabin.pos = cabin.place_on_circuit();
+                cabin.prev_pos = cabin.pos;
+                cabin
+            })
+            .collect()
+    }
+
+    pub fn leaf(at: Vec2) -> Self {
+        const DEPTH: f32 = 58.0;
+        const SPEED: f32 = 24.0;
+        Self {
+            sinks: true,
+            ..Self::new(
+                at,
+                at + Vec2::new(0.0, DEPTH),
+                Vec2::new(104.0, 16.0),
+                SPEED,
+            )
+        }
+    }
+
+    /// Moves a leaf, faster on its way up.
+    pub fn sink(&mut self, dt: f32, loaded: bool) {
+        self.prev_pos = self.pos;
+        let step = if loaded {
+            self.speed
+        } else {
+            -self.speed * 1.8
+        };
+        self.pos.y = (self.pos.y + step * dt).clamp(self.start.y, self.end.y);
+    }
+
+    fn round_trip(&self) -> f32 {
+        2.0 * ((self.end.x - self.start.x).abs() + (self.start.y - self.end.y).abs())
+    }
+
+    fn place_on_circuit(&self) -> Vec2 {
+        let (w, h) = (self.end.x - self.start.x, self.start.y - self.end.y);
+        let way = self.t * self.round_trip();
+        if way < h {
+            Vec2::new(self.start.x, self.start.y - way)
+        } else if way < h + w {
+            Vec2::new(self.start.x + way - h, self.end.y)
+        } else if way < 2.0 * h + w {
+            Vec2::new(self.end.x, self.end.y + way - h - w)
+        } else {
+            Vec2::new(self.end.x - (way - 2.0 * h - w), self.start.y)
+        }
+    }
+
+    /// Everything the platform passes on its way.
+    pub fn sweep(&self) -> Rect {
+        let (x, y) = (self.start.x.min(self.end.x), self.start.y.min(self.end.y));
+        Rect::new(
+            x,
+            y,
+            (self.end.x - self.start.x).abs() + self.size.x,
+            (self.end.y - self.start.y).abs() + self.size.y,
+        )
+    }
+
     pub fn new(start: Vec2, end: Vec2, size: Vec2, speed: f32) -> Self {
         Self {
             start,
@@ -333,6 +547,8 @@ impl MovingPlatform {
             speed,
             t: 0.0,
             forward: true,
+            circles: false,
+            sinks: false,
             pos: start,
             prev_pos: start,
         }
@@ -340,6 +556,11 @@ impl MovingPlatform {
 
     pub fn update(&mut self, dt: f32) {
         self.prev_pos = self.pos;
+        if self.circles {
+            self.t = (self.t + self.speed * dt / self.round_trip()).fract();
+            self.pos = self.place_on_circuit();
+            return;
+        }
         let dist = self.start.distance(self.end).max(1.0);
         let step = (self.speed * dt) / dist;
         if self.forward {

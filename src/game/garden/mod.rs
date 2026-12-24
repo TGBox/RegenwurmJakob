@@ -981,7 +981,7 @@ impl GardenState {
         self.dead_timer = RESPAWN_DELAY;
         self.camera.add_trauma(0.45);
         self.burst(self.worm.rect().center(), 14, [215, 140, 105]);
-        events.push(GameEvent::PlayerDied);
+        events.push(GameEvent::PlayerHurt);
     }
 
     fn burst(&mut self, at: Vec2, count: usize, color: [u8; 3]) {

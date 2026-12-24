@@ -3,6 +3,19 @@
 use super::math::approach;
 use super::{GameEvent, InputState};
 
+/// Whoever loses the cord falls into the monster, is chewed and followed by a burp.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Meal {
+    pub is_jakob: bool,
+    pub age: f32,
+}
+
+impl Meal {
+    pub const FALL_SECS: f32 = 0.6;
+    pub const BURP_AT: f32 = 1.6;
+    const TOTAL_SECS: f32 = 2.3;
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SnotAProblemState {
     pub round: u8,
@@ -33,6 +46,7 @@ pub struct SnotAProblemState {
     pub finished: bool,
     pub player_won: bool,
     pub player_cord_snapped: bool,
+    pub meal: Option<Meal>,
 }
 
 impl SnotAProblemState {
@@ -66,6 +80,7 @@ impl SnotAProblemState {
             finished: false,
             player_won: false,
             player_cord_snapped: false,
+            meal: None,
         };
         state.reset_round(1);
         state
@@ -91,11 +106,16 @@ impl SnotAProblemState {
         self.mucus_ai_timer = 0.0;
         self.monster_bite_timer = 0.0;
         self.player_cord_snapped = false;
+        self.meal = None;
     }
 
     /// Advances the bungee-slime duel by `dt` seconds and emits triggered `GameEvent`s.
     pub fn step(&mut self, dt: f32, input: &InputState, events: &mut Vec<GameEvent>) {
         if self.finished || self.player_cord_snapped {
+            return;
+        }
+        if self.meal.is_some() {
+            self.serve_meal(dt, input, events);
             return;
         }
 
@@ -251,21 +271,47 @@ impl SnotAProblemState {
             }
         }
 
-        // 7. Check round win / cord snap loss.
-        if self.mucus_cord_hp <= 0 {
-            events.push(GameEvent::EnemyDefeated);
-            if self.round < self.max_rounds {
-                self.score_gained += 1000;
-                self.reset_round(self.round + 1);
+        // 7. Whoever has no cord left goes to the monster.
+        let is_jakob = self.jim_cord_hp <= 0 && self.mucus_cord_hp > 0;
+        if is_jakob || self.mucus_cord_hp <= 0 {
+            self.meal = Some(Meal { is_jakob, age: 0.0 });
+            events.push(GameEvent::BungeeSnap);
+            events.push(if is_jakob {
+                GameEvent::PlayerDied
             } else {
-                self.score_gained += 2500;
-                self.finished = true;
-                self.player_won = true;
-                events.push(GameEvent::RaceFinished);
-            }
-        } else if self.jim_cord_hp <= 0 {
+                GameEvent::EnemyDefeated
+            });
+        }
+    }
+
+    /// The monster eats; afterwards the round is over.
+    fn serve_meal(&mut self, dt: f32, input: &InputState, events: &mut Vec<GameEvent>) {
+        let Some(meal) = &mut self.meal else {
+            return;
+        };
+        let before = meal.age;
+        meal.age += dt;
+        let passed = |at: f32| before < at && meal.age >= at;
+        if passed(Meal::FALL_SECS) {
+            events.push(GameEvent::CompactorSlam);
+        }
+        if passed(Meal::BURP_AT) {
+            events.push(GameEvent::BossRoar);
+        }
+        let skipped = before > Meal::FALL_SECS && (input.jump_pressed || input.shoot_pressed);
+        if meal.age < Meal::TOTAL_SECS && !skipped {
+            return;
+        }
+        if meal.is_jakob {
             self.player_cord_snapped = true;
-            events.push(GameEvent::PlayerDied);
+        } else if self.round < self.max_rounds {
+            self.score_gained += 1000;
+            self.reset_round(self.round + 1);
+        } else {
+            self.score_gained += 2500;
+            self.finished = true;
+            self.player_won = true;
+            events.push(GameEvent::RaceFinished);
         }
     }
 }

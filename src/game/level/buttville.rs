@@ -75,6 +75,7 @@ impl LevelData {
         add_enemy(EnemyKind::HiveWasp, 740.0, FLOOR_Y - 125.0, 460.0, 1260.0);
         add_enemy(EnemyKind::LabMutant, 2120.0, FLOOR_Y - 40.0, 1880.0, 2700.0);
         add_enemy(EnemyKind::HiveWasp, 2860.0, FLOOR_Y - 135.0, 2400.0, 3220.0);
+        checkpoints.push(Checkpoint::new(1900.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(3160.0, FLOOR_Y));
 
         // ZONE 2 & 3 (3320..6500): Whip Chasm & Hive Ascent
@@ -119,6 +120,7 @@ impl LevelData {
             PickupKind::ExtraLife,
             1.3,
         ));
+        checkpoints.push(Checkpoint::new(4240.0, FLOOR_Y));
         checkpoints.push(Checkpoint::new(6360.0, FLOOR_Y));
 
         // ZONE 4 (6500..8450): Guarded Hive Approach
@@ -174,7 +176,7 @@ impl LevelData {
         whip_hooks.push(WhipHook::new(9180.0, boss_floor_y - 210.0));
 
         let initial_boss =
-            ChuckBoss::new_queen_slug(9310.0, boss_floor_y, arena_min_x + 40.0, arena_max_x - 20.0);
+            ChuckBoss::new_queen_slug(9310.0, boss_floor_y, arena_min_x + 10.0, arena_max_x - 20.0);
 
         Self {
             theme: StageTheme::Buttville,
@@ -194,6 +196,8 @@ impl LevelData {
             submarine_docks: Vec::new(),
             hamster_mounts: Vec::new(),
             peter_spawn: None,
+            trumpets: Vec::new(),
+            pipes: Vec::new(),
             dark_zones: Vec::new(),
             cow_catapult: CowCatapult::new(-2000.0, FLOOR_Y),
             enemies,

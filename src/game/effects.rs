@@ -13,6 +13,9 @@ pub enum ParticleKind {
     Star,
 }
 
+/// Explosion particles from this size on are drawn as one animated blast.
+pub const BLAST_SIZE: f32 = 40.0;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Particle {
     pub pos: Vec2,
@@ -65,6 +68,26 @@ impl EffectsState {
         (x & 0xFFFF) as f32 / 65535.0
     }
 
+    /// Drops that shoot up out of a surface and fall back.
+    pub fn spawn_fountain(&mut self, origin: Vec2, color_rgb: [u8; 3]) {
+        const LIFETIME: f32 = 0.75;
+        for i in 0..26 {
+            let angle = -(0.15 + 0.70 * self.next_unit()) * std::f32::consts::PI;
+            let speed = 130.0 + self.next_unit() * 270.0;
+            let size = 3.0 + self.next_unit() * 5.0;
+            self.particles.push(Particle {
+                pos: origin + Vec2::new((i % 7) as f32 * 5.0 - 15.0, 0.0),
+                vel: Vec2::new(angle.cos() * speed, angle.sin() * speed),
+                size,
+                kind: ParticleKind::Spark,
+                color_rgb,
+                lifetime: LIFETIME,
+                max_lifetime: LIFETIME,
+                gravity: 820.0,
+            });
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_burst(
         &mut self,
@@ -76,6 +99,19 @@ impl EffectsState {
         lifetime: f32,
         gravity: f32,
     ) {
+        if kind == ParticleKind::Explosion {
+            // The flash in the middle; the other particles are its smoke.
+            self.particles.push(Particle {
+                pos: origin,
+                vel: Vec2::zero(),
+                size: BLAST_SIZE + count as f32 * 1.6,
+                kind,
+                color_rgb,
+                lifetime: 0.36,
+                max_lifetime: 0.36,
+                gravity: 0.0,
+            });
+        }
         for _ in 0..count {
             let angle = self.next_unit() * std::f32::consts::TAU;
             let speed = speed_range.0 + self.next_unit() * (speed_range.1 - speed_range.0);

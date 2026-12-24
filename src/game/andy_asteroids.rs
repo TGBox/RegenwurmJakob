@@ -3,6 +3,10 @@
 use super::math::approach;
 use super::{GameEvent, InputState};
 
+/// How long a hit slows Jakob down with and without a shield (seconds).
+const SHIELDED_STUN: f32 = 0.45;
+const BARE_STUN: f32 = 1.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TunnelObstacleKind {
     Asteroid,
@@ -30,6 +34,10 @@ pub struct TunnelShot {
     pub alive: bool,
 }
 
+/// At the finish the gullet draws breath and sneezes the racers out (seconds).
+pub const SNEEZE_AT: f32 = 0.85;
+pub const FINISH_SECS: f32 = 2.7;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AndyAsteroidsState {
     pub jim_x: f32,
@@ -53,6 +61,8 @@ pub struct AndyAsteroidsState {
     pub score_gained: u32,
     pub finished: bool,
     pub player_won: bool,
+    /// Time since the first racer reached the finish.
+    pub finish_age: Option<f32>,
     rng_state: u32,
 }
 
@@ -80,6 +90,7 @@ impl AndyAsteroidsState {
             score_gained: 0,
             finished: false,
             player_won: false,
+            finish_age: None,
             rng_state: 0xABCD_1234,
         }
     }
@@ -96,6 +107,10 @@ impl AndyAsteroidsState {
     /// Advances the pseudo-3D race by `dt` seconds and emits triggered `GameEvent`s.
     pub fn step(&mut self, dt: f32, input: &InputState, events: &mut Vec<GameEvent>) {
         if self.finished {
+            return;
+        }
+        if self.finish_age.is_some() {
+            self.sneeze(dt, input, events);
             return;
         }
 
@@ -241,7 +256,11 @@ impl AndyAsteroidsState {
                         }
                         TunnelObstacleKind::Asteroid => {
                             if self.boost_timer <= 0.0 && self.hit_stun_timer <= 0.0 {
-                                self.hit_stun_timer = 0.65;
+                                self.hit_stun_timer = if self.shield_hp > 0 {
+                                    SHIELDED_STUN
+                                } else {
+                                    BARE_STUN
+                                };
                                 self.shield_hp = (self.shield_hp - 1).max(0);
                                 events.push(GameEvent::PlayerHurt);
                             }
@@ -258,14 +277,29 @@ impl AndyAsteroidsState {
         if self.jim_distance >= self.finish_distance
             || self.psycrow_distance >= self.finish_distance
         {
-            self.finished = true;
+            self.finish_age = Some(0.0);
+            self.objects.clear();
+            self.shots.clear();
             self.player_won = self.jim_distance >= self.psycrow_distance;
-            if self.player_won {
-                self.score_gained += 2000;
-            } else {
-                self.score_gained += 500;
-            }
+            events.push(GameEvent::Sneeze);
+        }
+    }
+
+    fn sneeze(&mut self, dt: f32, input: &InputState, events: &mut Vec<GameEvent>) {
+        let Some(age) = &mut self.finish_age else {
+            return;
+        };
+        let before = *age;
+        *age += dt;
+        // Drawn in with the breath, then shot out.
+        self.tunnel_scroll += if *age < SNEEZE_AT { -1.6 } else { 15.0 } * dt;
+        if before < SNEEZE_AT + 0.5 && *age >= SNEEZE_AT + 0.5 {
             events.push(GameEvent::RaceFinished);
+        }
+        let skipped = before > SNEEZE_AT && (input.jump_pressed || input.shoot_pressed);
+        if *age >= FINISH_SECS || skipped {
+            self.finished = true;
+            self.score_gained += if self.player_won { 2000 } else { 500 };
         }
     }
 }
