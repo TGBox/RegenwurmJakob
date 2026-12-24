@@ -18,6 +18,7 @@ pub enum SoundKey {
     EnemyDefeat,
     PlayerHurt,
     FallApart,
+    Chatter,
     Sneeze,
     Pickup,
     Checkpoint,
@@ -62,7 +63,7 @@ pub enum SoundKey {
 }
 
 impl SoundKey {
-    pub const ALL: [SoundKey; 51] = [
+    pub const ALL: [SoundKey; 52] = [
         SoundKey::Plasma,
         SoundKey::MegaPlasma,
         SoundKey::Whip,
@@ -73,6 +74,7 @@ impl SoundKey {
         SoundKey::EnemyDefeat,
         SoundKey::PlayerHurt,
         SoundKey::FallApart,
+        SoundKey::Chatter,
         SoundKey::Sneeze,
         SoundKey::Pickup,
         SoundKey::Checkpoint,
@@ -128,6 +130,7 @@ impl SoundKey {
             SoundKey::EnemyDefeat => "sfx_enemy_defeat",
             SoundKey::PlayerHurt => "sfx_player_hurt",
             SoundKey::FallApart => "sfx_fall_apart",
+            SoundKey::Chatter => "sfx_chatter",
             SoundKey::Sneeze => "sfx_sneeze",
             SoundKey::Pickup => "sfx_pickup",
             SoundKey::Checkpoint => "sfx_checkpoint",
@@ -212,6 +215,7 @@ pub fn generate_wav(key: SoundKey) -> Vec<u8> {
         SoundKey::EnemyDefeat => gen_explosion(0.32, 0.34),
         SoundKey::PlayerHurt => gen_sweep(0.24, 340.0, 110.0, Wave::Saw, 0.32),
         SoundKey::FallApart => gen_fall_apart(),
+        SoundKey::Chatter => gen_chatter(),
         SoundKey::Sneeze => gen_sneeze(),
         SoundKey::Pickup => gen_arpeggio(&[523.25, 659.25, 783.99, 1046.5], 0.048, 0.26),
         SoundKey::Checkpoint => gen_arpeggio(&[440.0, 554.37, 659.25, 880.0], 0.08, 0.28),
@@ -389,6 +393,23 @@ fn gen_sneeze() -> Vec<i16> {
             low += (noise - low) * 0.35;
             let end = ((TOTAL - t) * 12.0).min(1.0);
             to_i16((osc(phase, Wave::Saw) * voice + low * hiss) * env * end * 0.42)
+        })
+        .collect()
+}
+
+/// Teeth clack against each other, faster and faster, while a spring whirs.
+fn gen_chatter() -> Vec<i16> {
+    const TOTAL: f32 = 0.42;
+    let mut phase = 0.0_f32;
+    (0..(TOTAL * SAMPLE_RATE as f32) as usize)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            phase += (15.0 + 30.0 * t) / SAMPLE_RATE as f32;
+            let since = phase.fract() / 20.0;
+            let clack = osc(t * 1850.0, Wave::Triangle) + 0.6 * pseudo_noise(i);
+            let whir = osc(t * (240.0 + 300.0 * t), Wave::Saw) * 0.12;
+            let end = ((TOTAL - t) * 14.0).min(1.0);
+            to_i16((clack * (-since * 260.0).exp() + whir) * end * 0.3)
         })
         .collect()
 }

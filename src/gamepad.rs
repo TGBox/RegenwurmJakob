@@ -11,7 +11,39 @@ mod native {
 
     use crate::game::InputState;
 
-    const STICK_DEADZONE: f32 = 0.25;
+    /// Left, right, up and down of the stick, where up is positive.
+    /// Straight up and down get wide sectors: a thumb rarely hits them exactly.
+    fn stick_directions(x: f32, y: f32) -> [bool; 4] {
+        let sideways = x.abs() > 0.35 && x.abs() > 0.6 * y.abs();
+        let upright = y.abs() > 0.40;
+        [
+            sideways && x < 0.0,
+            sideways && x > 0.0,
+            upright && y > 0.0,
+            upright && y < 0.0,
+        ]
+    }
+
+    #[test]
+    fn test_stick_sectors() {
+        let at = |degrees: f32| {
+            let a = degrees.to_radians();
+            stick_directions(a.cos(), a.sin())
+        };
+        for (degrees, wanted) in [
+            (0.0, [false, true, false, false]),
+            (20.0, [false, true, false, false]),
+            (45.0, [false, true, true, false]),
+            (65.0, [false, false, true, false]),
+            (180.0, [true, false, false, false]),
+            (225.0, [true, false, false, true]),
+            (245.0, [false, false, false, true]),
+            (295.0, [false, false, false, true]),
+        ] {
+            assert_eq!(at(degrees), wanted, "{degrees}");
+        }
+        assert_eq!(stick_directions(0.2, -0.2), [false; 4]);
+    }
 
     #[derive(Debug, Default, Clone, Copy)]
     struct PrevPadButtons {
@@ -150,12 +182,12 @@ mod native {
             let sy = gp.value(Axis::LeftStickY);
             let dx = gp.value(Axis::DPadX);
             let dy = gp.value(Axis::DPadY);
-            let radial_ok = (sx * sx + sy * sy).sqrt() > STICK_DEADZONE;
+            let [stick_left, stick_right, stick_up, stick_down] = stick_directions(sx, sy);
 
-            let left = gp.is_pressed(Button::DPadLeft) || dx < -0.5 || (radial_ok && sx < -0.35);
-            let right = gp.is_pressed(Button::DPadRight) || dx > 0.5 || (radial_ok && sx > 0.35);
-            let up = gp.is_pressed(Button::DPadUp) || dy > 0.5 || (radial_ok && sy > 0.40);
-            let down = gp.is_pressed(Button::DPadDown) || dy < -0.5 || (radial_ok && sy < -0.40);
+            let left = gp.is_pressed(Button::DPadLeft) || dx < -0.5 || stick_left;
+            let right = gp.is_pressed(Button::DPadRight) || dx > 0.5 || stick_right;
+            let up = gp.is_pressed(Button::DPadUp) || dy > 0.5 || stick_up;
+            let down = gp.is_pressed(Button::DPadDown) || dy < -0.5 || stick_down;
 
             let jump_held = gp.is_pressed(Button::South);
             let shoot_held = gp.is_pressed(Button::West) || gp.is_pressed(Button::RightTrigger2);

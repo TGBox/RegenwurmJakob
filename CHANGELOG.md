@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v1.1.0
+
+- 2026-12-24 (bc5ca45): feat: seven new garden rooms with trampolines, crust and raft
+
 ## SemVer v1.0.0
 
-- 2026-12-24 (c044beb): feat: next crazy auto run
+- 2026-12-24 (a55c42c): feat: next crazy auto run
 
 ## SemVer v0.9.1
 

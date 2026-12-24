@@ -18,12 +18,15 @@ Ein abgedrehter Jump'n'Run in Rust mit **Macroquad** und **Gilrs**, in der Spiel
   - **Kampagne fortsetzen:** Nach jedem geschafften Level werden Leben, Mega-Plasma und Punkte gesichert. Im Titelmenü geht es dort weiter, mit `Links`/`Rechts` wählst du stattdessen einen Neubeginn.
   - **Eigene Boss-Angriffe:** Papierregen vom Locher, Entenhüpfer von Admiral Quietsch (unten durchlaufen!), heiße Suppenpfützen vom Professor und Wespenruf der Königin, jeweils ab der zweiten Phase.
   - **Bosse mit Auftritt:** Jeder Boss wird mit Kameraschwenk und Namenstafel vorgestellt und kommentiert den Kampf in Sprechblasen.
+  - **Schräge Zusatzmunition:** Das **Klappergebiss** hoppelt über den Boden, kehrt an Wänden um und beißt mehrmals zu; die **Stinkesocke** fliegt als Bumerang durch Gegner hindurch und lässt sich auffangen. Beide fliegen zusätzlich zum Plasma los.
   - **Alles lebt:** Dekoration wackelt und beschwert sich, wenn du sie triffst, und am Himmel blinzeln schlecht gelaunte Himmelskörper. Steht Jakob länger herum, geht sein Kopf auf Wanderschaft.
   - **Schwierigkeitsgrad:** Auf *Normal* und *Schwer* füllen zusätzliche Gegner ruhige Abschnitte. Jeder dritte besiegte Gegner hinterlässt ein Atom, das den Anzug repariert.
+  - **Goldzwerge:** In sieben Levels verstecken sich je drei. Sieben schalten den **Wasserkopf** frei, alle 21 endlose Zusatzmunition.
+  - **Deckel für schnelle Zeiten:** Rost-, Blech- und Golddeckel in sieben Levels, zu sehen nach dem Level und in der Level-Auswahl.
 - **Jakobs Garten (eigenes Rätselspiel, direkt im Hauptmenü):**
   - Jakob, ein Regenwurm mit Eichelhut, kann sich **teilen**: Sein Hinterteil hält Schalter gedrückt, lenkt Käfer ab und dient als Sprungfeder. Das Vorderteil allein ist kleiner und schneller, aber verletzlich.
   - Das Vorderteil kann sich außerdem durch **lockere Erde graben**.
-  - Neun Räume: *Der Schalter*, *Der Köder*, *Die Trittstufe*, *Alles zusammen*, *Lockere Erde*, *Der Kompostberg*, *Das Fenster*, *Der Schacht* und die Verfolgungsjagd *Der Maulwurf*, mit Leuchtpilzen als Checkpoints und Tautropfen zum Sammeln.
+  - 16 Räume in zwei Teilen: *Der Schalter*, *Die Trittstufe*, *Der Köder*, *Alles zusammen*, *Lockere Erde*, *Der Kompostberg*, *Das Fenster*, *Der Schacht* und die Verfolgungsjagd *Der Maulwurf*; danach mit Hüpfpilzen, brüchiger Kruste und dem Hinterteil als Floß *Der Hüpfpilz*, *Die Kruste*, *Das Floß*, *Der Pilzturm*, *Dünner Boden*, *Der lange Fluss* und *Maulwurf, die Zweite*. Dazu Leuchtpilze als Checkpoints und Tautropfen zum Sammeln.
   - Erreichte Räume lassen sich auf der Titelseite des Gartens mit `Links`/`Rechts` direkt anwählen (die Gesamt-Bestzeit zählt nur ab Raum 1, jeder Raum hat zusätzlich eine eigene je Schwierigkeitsgrad).
   - Der **Schwierigkeitsgrad** aus den Einstellungen regelt das Tempo des Maulwurfs und die Kauzeit der Käfer.
   - **Räume live umbauen:** Textkarte ändern, speichern, im Raum `F5` drücken und sofort weiterspielen (mit `cargo run` aus dem Projektordner). Fehler in der Karte meldet das Spiel mit Zeilennummer.
@@ -34,10 +37,10 @@ Ein abgedrehter Jump'n'Run in Rust mit **Macroquad** und **Gilrs**, in der Spiel
   - **Checkpoints heilen** je nach Schwierigkeitsgrad auf 100 %/60 %/0 %, und alle **20.000 Punkte** pro Stage gibt es ein Extraleben.
 - **Einstellungsmenü, Hot-Reload & Steuerung (Tastatur & Gamepad):**
   - `120 Hz` Fixed-Timestep-Physik mit Coyote Time, Jump Buffering, variabler Sprunghöhe, Helikopter-Kopf, 8-Wege-Plasma-Blaster, Mega-Plasma, 8-Wege-Kopf-Peitsche & Haken-Schwung.
-  - **`EINSTELLUNGEN`** (Haupt- & Pausemenü): Schwierigkeitsgrad (*Leicht / Normal / Schwer*), getrennte SFX-/BGM-Lautstärke und 3 Tastatur-Schemata (*Standard*, *Klassik*, *Linkshänder*).
+  - **`EINSTELLUNGEN`** (Haupt- & Pausemenü): Schwierigkeitsgrad (*Leicht / Normal / Schwer*), getrennte SFX-/BGM-Lautstärke, 3 Tastatur-Schemata (*Standard*, *Klassik*, *Linkshänder*), Bildformat und Röhrenfilter.
   - **Gamepad-Unterstützung:** `gilrs` am Desktop sowie **HTML5 Gamepad API** im Browser (`web/index.html`). Am Desktop vibriert der Controller bei Treffern, Gebrüll und Explosionen (in den Einstellungen abschaltbar).
 - **WASM-Browser-Build, Bestenliste & Assets:**
-  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und eingebetteten Sprites & **51** Synth-Audio-Tracks.
+  - Kompilierbar nach `wasm32-unknown-unknown` mit [`web/index.html`](web/index.html), **`localStorage`-Persistenz** und eingebetteten Sprites & **52** Synth-Audio-Tracks.
   - Persistente Top-5-**Bestenliste** sowie Rekord-Punkte, Bestzeiten, Speedrun-Geister & Einstellungen (`save_data.cfg` am Desktop, `localStorage` im Browser).
   - Fenstermodus (`1280×720`) & Vollbild (`F11`), Retro-4:3-Modus (`F10`), CRT-Scanlines (`F9`), Debug-Inspektor (`F8`), **Asset Hot-Reload (`F5`)** und Stummschaltung (`M`).
   - Sofort spielbar; eigene Audiodateien lassen sich in `assets/audio/` ablegen (siehe [`assets/README.md`](assets/README.md)).
@@ -130,7 +133,7 @@ RegenwurmJakob/
 │   │   ├── tests*.rs         # Deterministische Unit-Tests
 │   │   ├── terrain.rs        # Hügel auf den flachen Bodenblöcken
 │   │   └── mod.rs            # GameState, Kampagnen-Steuerung & 120-Hz-Simulation
-│   ├── assets/               # Sprite-Bögen, Pixelschrift & 51 Audio-Tracks
+│   ├── assets/               # Sprite-Bögen, Pixelschrift & 52 Audio-Tracks
 │   ├── render/               # Renderer nach Ebenen (scenery, world, actors, bosses, hero, overlays, garden), HUD
 │   ├── gamepad.rs            # Gamepad-Treiber (gilrs native, HTML5 Gamepad API unter WASM)
 │   ├── save_io.rs            # Atomare Speicherung (save_data.cfg native, localStorage unter WASM)

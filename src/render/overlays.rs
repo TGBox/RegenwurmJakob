@@ -81,6 +81,7 @@ pub(super) enum KeyPrompt {
     Shoot,
     /// Jump, which also confirms in menus.
     Jump,
+    Mega,
 }
 
 /// Label for the device used last: keyboard key of the active scheme or gamepad button.
@@ -100,6 +101,8 @@ pub(super) fn prompt_label(state: &GameState, prompt: KeyPrompt) -> &'static str
             (KeyPrompt::Shoot, true) => "QUADRAT",
             (KeyPrompt::Jump, false) => "A",
             (KeyPrompt::Jump, true) => "X",
+            (KeyPrompt::Mega, false) => "Y",
+            (KeyPrompt::Mega, true) => "DREIECK",
         };
     }
     match (prompt, state.save_data.settings.control_scheme) {
@@ -109,6 +112,9 @@ pub(super) fn prompt_label(state: &GameState, prompt: KeyPrompt) -> &'static str
         (KeyPrompt::Shoot, ControlScheme::LeftHanded) => "A",
         (KeyPrompt::Shoot, _) => "X",
         (KeyPrompt::Jump, _) => "LEERTASTE",
+        (KeyPrompt::Mega, ControlScheme::Standard) => "U",
+        (KeyPrompt::Mega, ControlScheme::ClassicArrows) => "V",
+        (KeyPrompt::Mega, ControlScheme::LeftHanded) => "S",
     }
 }
 
@@ -126,6 +132,7 @@ pub(super) fn draw_key_prompt(
     let (fill, text) = match (state.uses_gamepad, prompt) {
         (true, KeyPrompt::Head) => (Color::from_rgba(214, 48, 52, 255), WHITE),
         (true, KeyPrompt::Jump) => (Color::from_rgba(70, 160, 60, 255), WHITE),
+        (true, KeyPrompt::Mega) => (Color::from_rgba(226, 170, 30, 255), ink),
         (true, KeyPrompt::Shoot) => (Color::from_rgba(44, 110, 214, 255), WHITE),
         (false, _) => (Color::from_rgba(240, 236, 220, 255), ink),
     };

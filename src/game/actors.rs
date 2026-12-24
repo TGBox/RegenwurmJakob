@@ -68,6 +68,7 @@ impl GameState {
             }
         }
 
+        let mut gnome = None;
         for pickup in &mut self.level.pickups {
             pickup.bob_phase += dt * 3.5;
             if pickup.collected || !p_box.intersects(pickup.bounds()) {
@@ -104,6 +105,22 @@ impl GameState {
                     self.effects
                         .spawn_floating_text(pickup.pos, "+5 MEGA", [255, 180, 60], 0.9);
                 }
+                PickupKind::Gnome(index) => gnome = Some((index, pickup.pos)),
+                PickupKind::Gadget(gadget) => {
+                    // More of the same adds up, anything else is swapped.
+                    let left = match self.player.gadget {
+                        Some((owned, left)) if owned == gadget => left,
+                        _ => 0,
+                    };
+                    self.player.gadget = Some((gadget, (left + gadget.supply()).min(99)));
+                    self.score += 200;
+                    self.effects.spawn_floating_text(
+                        pickup.pos,
+                        format!("{}!", gadget.name()),
+                        [255, 150, 190],
+                        1.2,
+                    );
+                }
                 PickupKind::ExtraLife => {
                     self.player.lives += 1;
                     self.score += 1000;
@@ -121,6 +138,9 @@ impl GameState {
                 80.0,
             );
             self.events.push(GameEvent::PickupCollected);
+        }
+        if let Some((index, pos)) = gnome {
+            self.collect_gnome(index, pos);
         }
     }
 

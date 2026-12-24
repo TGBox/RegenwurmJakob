@@ -1,6 +1,7 @@
 //! World entities: projectiles, enemies, pickups, tire stacks, whip hooks, compactors,
 //! moving crane platforms, checkpoints, and the iconic Cow & Fridge catapult.
 
+use super::gadgets::Gadget;
 use super::math::{Rect, Vec2};
 use super::player::Facing;
 
@@ -22,6 +23,9 @@ pub enum ProjectileKind {
     Spore,
     /// Sprouting potato eye hurled by the tuber king.
     Sprout,
+    /// Wind-up dentures and the sock that comes back, see `gadgets`.
+    Dentures,
+    Sock,
     /// Punched-out disc of paper that rains down.
     Paper,
     /// Soup on its way; turns into a `Puddle` where it hits the ground.
@@ -218,6 +222,9 @@ pub enum PickupKind {
     PlasmaCell,
     MegaPlasmaPack,
     ExtraLife,
+    Gadget(Gadget),
+    /// Golden gnome, one of three in its level.
+    Gnome(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]

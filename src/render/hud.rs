@@ -2,6 +2,7 @@
 
 use macroquad::prelude::*;
 
+use super::actors::{draw_gadget, draw_gnome};
 use super::bosses::{draw_boss_marching, draw_boss_result};
 use super::hero::{dizzy_frame, idle_frame, rotor_frame, FEET_ANCHOR};
 use super::overlays::{prompt_label, KeyPrompt};
@@ -13,7 +14,10 @@ use crate::game::constants::{
     DUEL_SIGN_SECS, ENTRANCE_BACK_SECS, ENTRANCE_ROAR_SECS, ENTRANCE_SECS, UI_TITLE_SUBTITLE,
     VIRTUAL_HEIGHT,
 };
+use crate::game::gnomes;
 use crate::game::level::StageId;
+use crate::game::medals::Lid;
+use crate::game::tips;
 use crate::game::{GameScreen, GameState};
 
 pub fn draw_hud_and_screens(
@@ -158,6 +162,9 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let font = &assets.font;
     let compact = view_w < 560.0;
     draw_hud_shade(view_w);
+    if let Some(text) = tips::tip(state) {
+        draw_tip(state, assets, text, view_w);
+    }
 
     draw_life_icon(assets, 17.0, 5.0 + 13.0);
     font.draw_text_shadow(
@@ -260,6 +267,17 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
         Color::from_rgba(255, 175, 65, 255),
     );
 
+    if let Some((gadget, left)) = state.player.gadget.filter(|_| !state.player.in_submarine) {
+        let mut y = if state.display.muted { 60.0 } else { 44.0 };
+        if state.peter_puppy.is_some() {
+            // Below the way of the dumpling.
+            y += 26.0;
+        }
+        draw_gadget(assets, gadget, vec2(20.0, y), 0.6, state.sim_time);
+        let pink = Color::from_rgba(255, 160, 195, 255);
+        font.draw_text_shadow(&format!("x{left}"), 36.0, y - 5.0, 1.2, pink);
+    }
+
     if state.display.muted {
         font.draw_text_shadow(
             "STUMM",
@@ -282,8 +300,9 @@ fn draw_playing_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
             24.0,
             Color::from_rgba(8, 20, 34, 190),
         );
+        let air = if compact { "LUFT" } else { "SAUERSTOFF" };
         font.draw_text_shadow(
-            &format!("SAUERSTOFF {}%", oxy.round() as i32),
+            &format!("{air} {}%", oxy.round() as i32),
             10.0,
             sub_y,
             0.9,
@@ -408,6 +427,9 @@ fn draw_snot_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     let duel = &state.snot_duel;
     let compact = view_w < 560.0;
     draw_hud_shade(view_w);
+    if let Some(text) = tips::tip(state) {
+        draw_tip(state, assets, text, view_w);
+    }
 
     draw_life_icon(assets, 17.0, 7.0 + 13.0);
     font.draw_text_shadow(
@@ -540,12 +562,12 @@ fn draw_asteroids_hud(state: &GameState, assets: &AssetManager, view_w: f32) {
     font.draw_centered_shadow(
         &if state.uses_gamepad {
             format!(
-                "STEUERN: STICK • TURBO: {} • PLASMA: {}",
+                "ROSA RINGE: TURBO • GRÜNE: SCHILD • ZÜNDEN: {} • PLASMA: {}",
                 prompt_label(state, KeyPrompt::Jump),
                 prompt_label(state, KeyPrompt::Shoot)
             )
         } else {
-            "STEUERN: WASD/PFEILE • TURBO: LEERTASTE • PLASMA: X/J".to_owned()
+            "ROSA RINGE: TURBO • GRÜNE: SCHILD • ZÜNDEN: LEERTASTE • PLASMA: X/J".to_owned()
         },
         view_w * 0.5,
         VIRTUAL_HEIGHT - 16.0,
@@ -612,11 +634,15 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         "BESTENLISTE",
         "STEUERUNG",
         "EINSTELLUNGEN",
-        if state.display.is_fullscreen {
-            "FENSTERMODUS (F11)"
-        } else {
-            "VOLLBILD (F11)"
-        },
+        &with_key(
+            state,
+            if state.display.is_fullscreen {
+                "FENSTERMODUS"
+            } else {
+                "VOLLBILD"
+            },
+            "F11",
+        ),
         "BEENDEN",
     ];
     for (idx, label) in items.iter().enumerate() {
@@ -663,8 +689,16 @@ fn draw_title_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         info_scale,
         Color::from_rgba(165, 175, 200, 255),
     );
+    let help = if state.uses_gamepad {
+        format!(
+            "STICK: AUSWÄHLEN • {}: BESTÄTIGEN",
+            prompt_label(state, KeyPrompt::Jump)
+        )
+    } else {
+        "F11: VOLLBILD • F10: 4:3 • F9: CRT • F8: DEBUG • F5: NEU LADEN".to_owned()
+    };
     font.draw_centered_shadow(
-        "F11: VOLLBILD • F10: 4:3 • F9: CRT • F8: DEBUG • F5: NEU LADEN",
+        &help,
         view_w * 0.5,
         334.0,
         info_scale,
@@ -720,6 +754,18 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
                 .draw(Sheet::Effects, 24, at, vec2(24.0, 24.0), star);
         }
 
+        if gnomes::live_in(*stage) {
+            for gnome in 0..gnomes::PER_STAGE {
+                let tint = if state.save_data.has_gnome(*stage, gnome) {
+                    WHITE
+                } else {
+                    Color::from_rgba(22, 12, 26, 210)
+                };
+                let at = vec2(x + 9.0 + gnome as f32 * 13.0, y + 33.0);
+                draw_gnome(assets, at, 0.33, 0.0, tint);
+            }
+        }
+
         let (kind, name) = stage.title_de().split_once(": ").unwrap_or_default();
         let tx = x + 104.0;
         let col = if selected {
@@ -747,6 +793,10 @@ fn draw_level_select_screen(state: &GameState, assets: &AssetManager, view_w: f3
         };
         let faint = Color::from_rgba(176, 188, 224, 255);
         font.draw_text_shadow(&record, tx, y + 32.0, small, faint);
+        let best = state.save_data.best_stage_times[idx];
+        if let Some(lid) = best.and_then(|time| Lid::earned(*stage, time)) {
+            draw_lid(assets, lid, vec2(x + column - 25.0, y + 34.0), 0.4);
+        }
     }
 
     let back_selected = state.menu_cursor == StageId::ALL.len();
@@ -772,21 +822,49 @@ fn draw_settings_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         Color::from_rgba(255, 220, 75, 255),
     );
 
+    let found = state.save_data.gnomes_found();
+    let scheme = s.control_scheme.title_de();
+    let scheme = match scheme.split_once('(') {
+        // The single keys do not matter to someone holding a controller.
+        Some((name, _)) if state.uses_gamepad => name,
+        _ => scheme,
+    };
     let rows = [
         format!("SCHWIERIGKEIT: < {} >", s.difficulty.title_de()),
         format!("GERÄUSCHE: < {}% >", s.sfx_volume),
         format!("MUSIK: < {}% >", s.bgm_volume),
-        format!("STEUERUNG: < {} >", s.control_scheme.title_de()),
+        format!("TASTATUR: < {} >", scheme.trim_end()),
         format!("VIBRATION: < {} >", if s.rumble { "AN" } else { "AUS" }),
-        "KLÄNGE NEU LADEN (F5)".to_owned(),
+        format!(
+            "BILD: < {} >",
+            if state.display.retro_4_3 {
+                "4:3"
+            } else {
+                "16:9"
+            }
+        ),
+        format!(
+            "RÖHRENFILTER: < {} >",
+            if state.display.crt_scanlines {
+                "AN"
+            } else {
+                "AUS"
+            }
+        ),
+        if found >= gnomes::FOR_BIG_HEAD {
+            format!("WASSERKOPF: < {} >", if s.big_head { "AN" } else { "AUS" })
+        } else {
+            format!("??? ({found}/{} GOLDZWERGE)", gnomes::FOR_BIG_HEAD)
+        },
+        with_key(state, "KLÄNGE NEU LADEN", "F5"),
         "ZURÜCK".to_owned(),
     ];
     let scale = if view_w < 560.0 { 0.88 } else { 1.1 };
     for (idx, line) in rows.iter().enumerate() {
-        let y = 90.0 + idx as f32 * 28.0;
+        let y = 79.0 + idx as f32 * 21.5;
         let selected = state.menu_cursor == idx;
         if selected {
-            draw_choice(slab.x + 6.0, y - 8.0, slab.w - 12.0, 26.0, state.sim_time);
+            draw_choice(slab.x + 6.0, y - 7.0, slab.w - 12.0, 21.0, state.sim_time);
         }
         let col = if selected {
             Color::from_rgba(115, 255, 145, 255)
@@ -910,19 +988,43 @@ fn draw_controls_screen(state: &GameState, assets: &AssetManager, view_w: f32) {
         Color::from_rgba(255, 220, 75, 255),
     );
 
-    let rows = [
-        ("LAUFEN / ZIELEN", "WASD / PFEILE • STICK / D-PAD"),
-        ("DUCKEN / DURCHFALLEN", "S / RUNTER • STICK RUNTER"),
-        ("SPRINGEN / HELI / TURBO", "LEERTASTE/Z/Y/K • PAD A"),
-        ("PLASMA", "X / J / STRG • PAD X / RT"),
-        ("MEGA-PLASMA", "U / V / SHIFT • PAD Y / RB"),
-        ("KOPFSTOSS / HAKEN", "E / C / L • PAD B"),
-        ("PAUSE / NEUSTART", "ESC / P / R • START / SELECT"),
-        (
-            "VOLLBILD / 4:3 / CRT / DEBUG",
-            "F11 / F10 / F9 / F8 (M: STUMM)",
-        ),
-    ];
+    let [jump, shoot, head] =
+        [KeyPrompt::Jump, KeyPrompt::Shoot, KeyPrompt::Head].map(|p| prompt_label(state, p));
+    let rows = if state.uses_gamepad {
+        let sony = shoot != "X";
+        let own = |name: &str| name.to_owned();
+        [
+            ("LAUFEN / ZIELEN", own("STICK / STEUERKREUZ")),
+            ("DUCKEN", own("STICK RUNTER")),
+            ("DURCHFALLEN", format!("STICK RUNTER + {jump}")),
+            ("SPRINGEN / HELI / TURBO", own(jump)),
+            (
+                "PLASMA",
+                format!("{shoot} / {}", if sony { "R2" } else { "RT" }),
+            ),
+            (
+                "MEGA-PLASMA",
+                own(if sony { "DREIECK / R1" } else { "Y / RB" }),
+            ),
+            ("KOPFSTOSS / HAKEN", own(head)),
+            ("PAUSE / NEUSTART", own("START / SELECT")),
+        ]
+    } else {
+        [
+            ("LAUFEN / ZIELEN", "WASD / PFEILE"),
+            ("DUCKEN / DURCHFALLEN", "S / RUNTER"),
+            ("SPRINGEN / HELI / TURBO", "LEERTASTE / Z / Y / K"),
+            ("PLASMA", "X / J / STRG"),
+            ("MEGA-PLASMA", "U / V / SHIFT"),
+            ("KOPFSTOSS / HAKEN", "E / C / L"),
+            ("PAUSE / NEUSTART", "ESC / P / R"),
+            (
+                "VOLLBILD / 4:3 / CRT / DEBUG",
+                "F11 / F10 / F9 / F8 (M: STUMM)",
+            ),
+        ]
+        .map(|(action, keys)| (action, keys.to_owned()))
+    };
     for (i, (action, keys)) in rows.iter().enumerate() {
         let y = 68.0 + i as f32 * 28.0;
         if i % 2 == 0 {
@@ -968,16 +1070,24 @@ fn draw_pause_overlay(state: &GameState, assets: &AssetManager, view_w: f32) {
             "LEVEL NEUSTARTEN"
         },
         "EINSTELLUNGEN",
-        if state.display.is_fullscreen {
-            "FENSTERMODUS (F11)"
-        } else {
-            "VOLLBILD (F11)"
-        },
-        if state.display.muted {
-            "TON: AUS (M)"
-        } else {
-            "TON: AN (M)"
-        },
+        &with_key(
+            state,
+            if state.display.is_fullscreen {
+                "FENSTERMODUS"
+            } else {
+                "VOLLBILD"
+            },
+            "F11",
+        ),
+        &with_key(
+            state,
+            if state.display.muted {
+                "TON: AUS"
+            } else {
+                "TON: AN"
+            },
+            "M",
+        ),
         "HAUPTMENÜ",
     ];
     for (idx, label) in items.iter().enumerate() {
@@ -1093,17 +1203,45 @@ fn draw_level_clear_screen(state: &GameState, assets: &AssetManager, view_w: f32
 
     let mins = (state.elapsed_time as u32) / 60;
     let secs = (state.elapsed_time as u32) % 60;
-    let stats = [
+    let mut stats = vec![
         format!("LEVEL-PUNKTE: {:06}", state.score),
         format!("ZEIT: {:02}:{:02}", mins, secs),
         format!("GEGNER: {}", state.enemies_defeated),
     ];
+    if gnomes::live_in(state.current_stage) {
+        let found = state.save_data.gnomes_in(state.current_stage);
+        stats.push(format!("GOLDZWERGE: {found}/{}", gnomes::PER_STAGE));
+    }
     for (i, line) in stats.iter().enumerate() {
-        font.draw_centered_shadow(line, view_w * 0.5, 128.0 + i as f32 * 24.0, 1.25, WHITE);
+        font.draw_centered_shadow(line, view_w * 0.5, 116.0 + i as f32 * 21.0, 1.25, WHITE);
+    }
+    let (stage, time) = (state.current_stage, state.elapsed_time);
+    let lid_at = vec2(slab.right() - slab.w * 0.13, 152.0);
+    if let Some(lid) = Lid::earned(stage, time) {
+        // Hangs loosely on its nail.
+        let turn = (state.sim_time * 2.2).sin() * 0.12;
+        draw_lid_turned(assets, lid, lid_at, 1.25, turn);
+        let y = lid_at.y + 42.0;
+        font.draw_centered_shadow(lid.title_de(), lid_at.x, y, 0.85, WHITE);
+    }
+    if let Some(next) = Lid::next(stage, time) {
+        let limit = next.limit(stage).unwrap_or_default() as u32;
+        let goal = format!(
+            "{} BIS {:02}:{:02}",
+            next.title_de(),
+            limit / 60,
+            limit % 60
+        );
+        let faint = Color::from_rgba(176, 188, 224, 255);
+        font.draw_centered_shadow(&goal, lid_at.x, lid_at.y + 72.0, 0.72, faint);
     }
     if state.new_best_time {
         font.draw_centered_shadow(
-            "NEUE BESTZEIT! SPEEDRUN-GEIST GESPEICHERT",
+            if view_w < 560.0 {
+                "NEUE BESTZEIT!"
+            } else {
+                "NEUE BESTZEIT! SPEEDRUN-GEIST GESPEICHERT"
+            },
             view_w * 0.5,
             204.0,
             0.95,
@@ -1480,4 +1618,52 @@ fn back_hint(state: &GameState) -> String {
     } else {
         "ENTER ODER ESC: ZURÜCK".to_owned()
     }
+}
+
+/// Menu text with its keyboard shortcut, which only helps without a controller.
+fn with_key(state: &GameState, label: &str, key: &str) -> String {
+    if state.uses_gamepad {
+        label.to_owned()
+    } else {
+        format!("{label} ({key})")
+    }
+}
+
+fn draw_lid(assets: &AssetManager, lid: Lid, center: Vec2, scale: f32) {
+    draw_lid_turned(assets, lid, center, scale, 0.0);
+}
+
+fn draw_lid_turned(assets: &AssetManager, lid: Lid, center: Vec2, scale: f32, rotation: f32) {
+    let pose = Pose {
+        scale: (scale, scale),
+        rotation,
+        ..Default::default()
+    };
+    let middle = vec2(28.0, 28.0);
+    assets
+        .sheets
+        .draw(Sheet::Lids, lid as u32, center, middle, pose);
+}
+
+/// Tip at the lower edge with the buttons of the device in use.
+fn draw_tip(state: &GameState, assets: &AssetManager, text: &str, view_w: f32) {
+    let mut line = text.to_owned();
+    for (sign, prompt) in [
+        ("{A}", KeyPrompt::Jump),
+        ("{B}", KeyPrompt::Head),
+        ("{X}", KeyPrompt::Shoot),
+        ("{Y}", KeyPrompt::Mega),
+    ] {
+        line = line.replace(sign, prompt_label(state, prompt));
+    }
+    // Long key names shrink to the width of the picture.
+    let full = assets.font.measure_width(&line, 1.0);
+    let scale = ((view_w - 30.0) / full).min(1.0);
+    let width = full * scale + 20.0;
+    let (x, y) = ((view_w - width) * 0.5, VIRTUAL_HEIGHT - 26.0);
+    draw_rectangle(x, y, width, 19.0, Color::from_rgba(14, 8, 24, 190));
+    let cream = Color::from_rgba(255, 236, 170, 255);
+    assets
+        .font
+        .draw_centered_shadow(&line, view_w * 0.5, y + 6.0, scale, cream);
 }

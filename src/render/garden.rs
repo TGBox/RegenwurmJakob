@@ -62,6 +62,7 @@ pub(super) fn draw_garden(
     draw_soil(garden, assets, origin.x, view_w);
     draw_pebbles(garden, assets);
     draw_mushrooms(garden, assets);
+    draw_bouncers(garden, assets);
     draw_dewdrops(garden, assets);
     draw_hints(state, assets);
     if garden.worm.aiming {
@@ -72,6 +73,7 @@ pub(super) fn draw_garden(
     if garden.dead_timer <= 0.0 && garden.clear_timer <= 0.0 {
         draw_worm(&garden.worm, assets);
     }
+    draw_water(garden, assets, origin.x, view_w);
     draw_mole(garden, assets);
     draw_effects(&garden.effects, assets);
     if state.display.debug_overlay {
@@ -107,6 +109,12 @@ fn draw_soil(garden: &GardenState, assets: &AssetManager, left: f32, view_w: f32
                     let sheet = Sheet::GardenLoose;
                     assets.sheets.fill_from(sheet, 0, area, 0.0, WHITE);
                 }
+                Tile::Crust => {
+                    let area = Rect::new(x, y, TILE, TILE);
+                    let sheet = Sheet::GardenCrust;
+                    assets.sheets.fill_from(sheet, 0, area, 0.0, WHITE);
+                }
+                Tile::Water => {}
                 Tile::Thorns => draw_thorn_tile(assets, x, y, n, garden.time),
             }
         }
@@ -300,6 +308,50 @@ fn draw_mushrooms(garden: &GardenState, assets: &AssetManager) {
         assets
             .sheets
             .draw(Sheet::GardenMobs, frame, feet, anchor, Pose::default());
+    }
+}
+
+fn draw_bouncers(garden: &GardenState, assets: &AssetManager) {
+    for b in &garden.room.bouncers {
+        let pressed = b.squash > 0.35;
+        // After the landing it springs up a little too far.
+        let stretch = 1.0 + 0.25 * (b.squash * std::f32::consts::TAU).sin();
+        let pose = Pose {
+            scale: (0.82, if pressed { 0.82 } else { 0.82 * stretch }),
+            ..Default::default()
+        };
+        let at = vec2(b.rect.center().x, b.rect.bottom() + 1.0);
+        assets.sheets.draw(
+            Sheet::GardenBouncer,
+            u32::from(pressed),
+            at,
+            vec2(26.0, 37.0),
+            pose,
+        );
+    }
+}
+
+/// Water lies in front of everything that swims in it.
+fn draw_water(garden: &GardenState, assets: &AssetManager, left: f32, view_w: f32) {
+    /// Height of the waves above the calm surface in the picture.
+    const WAVES: f32 = 16.0;
+    let room = &garden.room;
+    let wet = |col: i32, row: i32| room.tile(col, row) == Tile::Water;
+    let first = (left / TILE).floor() as i32 - 1;
+    let last = ((left + view_w) / TILE).ceil() as i32 + 1;
+    let frame = (garden.time * 7.0) as u32 % 8;
+    for col in first..=last {
+        for row in 1..ROOM_ROWS as i32 {
+            if !wet(col, row) || wet(col, row - 1) {
+                continue;
+            }
+            let depth = (row..ROOM_ROWS as i32).take_while(|r| wet(col, *r)).count();
+            let (x, y) = (col as f32 * TILE, row as f32 * TILE);
+            let area = Rect::new(x, y - WAVES, TILE, depth as f32 * TILE + WAVES);
+            assets
+                .sheets
+                .fill_from(Sheet::GardenWater, frame, area, area.y, WHITE);
+        }
     }
 }
 

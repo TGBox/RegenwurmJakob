@@ -177,8 +177,11 @@ impl AndyAsteroidsState {
         self.jim_distance += self.current_speed * dt;
         self.tunnel_scroll += (self.current_speed / self.base_speed) * 2.8 * dt;
 
-        // Psy-Crow flies steadily slightly faster than base speed so boosts/avoiding hits matter!
-        let psycrow_speed = self.base_speed * 1.07;
+        // The toaster is a little faster than Jakob without turbo and hurries when he is ahead,
+        // so the race stays close.
+        let behind = self.jim_distance - self.psycrow_distance;
+        let hurry = (behind / 900.0).clamp(0.0, 0.45);
+        let psycrow_speed = self.base_speed * (1.10 + hurry);
         self.psycrow_distance += psycrow_speed * dt;
 
         // 4. Spawn approaching asteroids, boost spheres & shield orbs.

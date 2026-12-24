@@ -117,14 +117,15 @@ static S body(S s,V p){
  {float be=smax(len(v(q.x*1.16f,0,q.z))-10.9f/U_,fabsf(q.y-1.2f/U_)-2.5f/U_,.018f);t=U(t,M(be,v(.44f,.21f,.10f),.35f));
   V w=sub(q,P(9.6f,1.2f,0));float bu=smax(smax(fabsf(w.y),fabsf(w.z)*.8f,.02f)-2.9f/U_,fabsf(w.x)-1.1f/U_,.01f);float ho=smax(fabsf(w.y),fabsf(w.z)*.8f,.02f)-1.5f/U_;t=U(t,M(smax(bu,-ho,.008f),BRA,1.2f));}
  // arms in the leaning space; their gloves are placed on screen
- V sh=P(0,29.5f,16.5f);V hd=at(-13+A.b[0],27-A.b[1],22);
- V mid=mixv(sh,hd,.5f);V el=add(mid,P(-4.5f,-1.5f,3.5f));
+ // The free arm hangs behind the back, the gun arm is drawn over the body by the game.
+ V sh=P(-3,29.0f,-9);V hd=at(-17+A.b[0],25-A.b[1],-12);
+ V mid=mixv(sh,hd,.5f);V el=add(mid,P(-4.5f,-2.5f,-1));
  t=sleeve(t,q,sh,el,hd,1.08f);V d=v(cosf(A.b[2])/1.0f,-sinf(A.b[2]),.10f);d=norm(d);
  t=glove(t,q,add(hd,mul(d,2/U_)),d,norm(v(-d.y,d.x,0)),.35f,1.02f);
  if(A.hasf>0){V s2=P(1,29.5f,-15.5f),h2=at(14+A.f[0],27-A.f[1],-14);V e2=add(mixv(s2,h2,.5f),P(4,-2,-2));t=sleeve(t,q,s2,e2,h2,1.05f);V d2=norm(v(cosf(A.f[2]),-sinf(A.f[2]),0));t=glove(t,q,h2,d2,norm(v(-d2.y,d2.x,0)),.1f,1.0f);}
  t.d*=fminf(1,A.sq);s=U(s,t);
  if(A.mode==0){float top=base+34*A.sq;V n0=at(sinf(A.tilt)*34,top-1,0),hc=at(A.hx*1.3f+1,base+48*A.sq-A.hy,0);
-  V be=add(mixv(n0,hc,.5f),P(-4,-1,0));S n=M(9,COP,.4f);V last=n0;for(int i=1;i<=6;i++){float t_=i/6.f;V c=add(add(mul(n0,(1-t_)*(1-t_)),mul(be,2*t_*(1-t_))),mul(hc,t_*t_));float dd=bone(p,last,c,6.4f/U_,6.4f/U_);n=B(n,dd,COP,.4f,.02f);n=B(n,sph(p,mixv(last,c,.5f),7.1f/U_),v(.95f,.55f,.38f),.45f,.012f);last=c;}
+  V be=add(mixv(n0,hc,.5f),P(-4,-1,0));S n=M(9,COP,.4f);V last=n0;for(int i=1;i<=6;i++){float t_=i/6.f;V c=add(add(mul(n0,(1-t_)*(1-t_)),mul(be,2*t_*(1-t_))),mul(hc,t_*t_));float dd=bone(p,last,c,6.4f/U_,6.4f/U_);n=B(n,dd,COP,.4f,.02f);last=c;}
   s=U(s,n);s=head(s,p,hc,1.30f);}
  return s;}
 
@@ -156,7 +157,7 @@ static S barrow(V p){
  // jet and flame
  s=U(s,M(smax(fabsf(len(v(p.x+4/U_,0,p.z))-(6.0f-(p.y*U_+14)*.35f)/U_)-1.0f/U_,fabsf(p.y+16.5f/U_)-4.2f/U_,.01f)*.8f,v(.45f,.48f,.56f),1.2f));
  float L=15+4*sinf(fl*2+1);for(int i=0;i<3;i++){float k=1-i*.28f;float w=sinf(fl*3+i*2)*1.5f;V c=i==0?v(1.5f,.34f,.05f):i==1?v(1.9f,1.05f,.12f):v(2.f,1.9f,1.2f);s=U(s,M(bone(p,P(-4,-19,i*2.2f),P(-4+w,-19-L*k,i*2.2f),6.2f*k/U_,.8f/U_)+.02f*(noi(add(mul(p,9),v(0,fl,0)))-.5f),c,0));}
- V last=P(-4,0,0);for(int i=1;i<=5;i++){V c=mixv(P(-4,0,0),hc,i/5.f);s=B(s,bone(p,last,c,6/U_,6/U_),COP,.4f,.02f);s=B(s,sph(p,mixv(last,c,.5f),6.9f/U_),v(.95f,.55f,.38f),.45f,.012f);last=c;}
+ V last=P(-4,0,0);for(int i=1;i<=5;i++){V c=mixv(P(-4,0,0),hc,i/5.f);s=B(s,bone(p,last,c,6/U_,6/U_),COP,.4f,.02f);last=c;}
  for(int i=-1;i<=1;i+=2){V w=P(9,5,i*13);s=glove(s,p,add(w,P(-6,1.5f,0)),v(1,0,0),v(0,1,0),.9f,.95f);}
  return head(s,p,hc,1.15f);}
 S scene(V p){
@@ -164,7 +165,8 @@ S scene(V p){
  if(A.mode==5)return barrow(p);
  if(A.mode==2)return head(s,p,v(0,0,0),1.30f);
  if(A.mode==3)return gun(p);
- if(A.mode==4){S n=M(ell(p,v(0,0,0),P(7.4f,5.4f,7.4f)),COP,.45f);n.c=mixv(COP,v(.98f,.62f,.44f),cl(p.y*6+.4f,0,1));return n;}
+ // Piece of the stretched neck; its soft folds repeat every eighth of the picture.
+ if(A.mode==4){float f=cosf(p.y*U_*.82f*6.2832f/16);S n=M((len(v(p.x,0,p.z))-(6.7f+.18f*f)/U_)*.8f,mixv(COP,v(.93f,.52f,.36f),.30f+.16f*f),.45f);return n;}
  return body(s,p);}
 // One line of numbers per picture on stdin: mode, width, height, middle of the picture, pose.
 int main(int c,char**a){

@@ -31,6 +31,14 @@ impl Difficulty {
         }
     }
 
+    /// How much of its full health a boss has.
+    pub fn boss_health_share(self) -> f32 {
+        match self {
+            Difficulty::Easy => 0.75,
+            Difficulty::Normal | Difficulty::Hard => 1.0,
+        }
+    }
+
     /// Minimum suit health restored when a new checkpoint is reached.
     pub fn checkpoint_heal_floor(self) -> i32 {
         match self {
@@ -126,6 +134,8 @@ pub struct GameSettings {
     pub control_scheme: ControlScheme,
     /// Whether the gamepad shakes along.
     pub rumble: bool,
+    /// Giant head for Jakob, once enough golden gnomes are found.
+    pub big_head: bool,
 }
 
 impl Default for GameSettings {
@@ -136,6 +146,7 @@ impl Default for GameSettings {
             bgm_volume: 50,
             control_scheme: ControlScheme::Standard,
             rumble: true,
+            big_head: false,
         }
     }
 }
@@ -166,6 +177,8 @@ pub struct SaveData {
     pub best_stage_times: [Option<f32>; STAGE_COUNT],
     pub completed_stages: [bool; STAGE_COUNT],
     pub settings: GameSettings,
+    /// Golden gnomes found per stage, one bit each.
+    pub gnomes: [u8; STAGE_COUNT],
     /// Best-time speedrun ghost per stage (platformer stages only).
     pub ghosts: [Option<GhostTrack>; STAGE_COUNT],
     /// Furthest room reached in "Jakobs Garten" (index).
@@ -253,12 +266,17 @@ impl SaveData {
             self.settings.control_scheme.index()
         ));
         out.push_str(&format!("rumble,{}\n", self.settings.rumble as u8));
+        out.push_str(&format!("big_head,{}\n", self.settings.big_head as u8));
+        for (i, found) in self.gnomes.iter().enumerate().filter(|(_, n)| **n > 0) {
+            out.push_str(&format!("gnomes,{i},{found}\n"));
+        }
         if let Some(c) = &self.campaign {
             out.push_str(&format!(
                 "campaign,{},{},{},{}\n",
                 c.stage, c.lives, c.mega, c.score
             ));
         }
+        out.push_str("garden_order,2\n");
         out.push_str(&format!("garden,{}\n", self.garden_room));
         out.push_str(&format!("garden_last,{}\n", self.garden_last));
         for (i, found) in self.garden_dew.iter().enumerate().filter(|(_, n)| **n > 0) {
@@ -301,6 +319,7 @@ impl SaveData {
 
     /// Parses save data defensively (backwards-compatible with 3- and 5-stage files), skipping corrupt lines.
     pub fn deserialize(content: &str) -> Self {
+        let mut old_garden_order = true;
         let mut data = Self::default();
         for raw_line in content.lines() {
             let line = raw_line.trim();
@@ -321,11 +340,20 @@ impl SaveData {
                             sfx_volume: sfx.min(100),
                             bgm_volume: bgm.min(100),
                             control_scheme: ControlScheme::from_index(scheme),
-                            rumble: data.settings.rumble,
+                            ..data.settings
                         };
                     }
                 }
                 ["rumble", on] => data.settings.rumble = *on != "0",
+                ["big_head", on] => data.settings.big_head = *on == "1",
+                ["gnomes", idx_s, found_s] => {
+                    if let (Ok(idx), Ok(found)) = (idx_s.parse::<usize>(), found_s.parse::<u8>()) {
+                        if idx < STAGE_COUNT {
+                            // Three bits, one for each gnome.
+                            data.gnomes[idx] = found & 0b111;
+                        }
+                    }
+                }
                 ["stage", idx_s, done_s, score_s, time_s] => {
                     if let (Ok(idx), Ok(done), Ok(best_score)) = (
                         idx_s.parse::<usize>(),
@@ -379,6 +407,7 @@ impl SaveData {
                         }
                     }
                 }
+                ["garden_order", "2"] => old_garden_order = false,
                 ["garden", room_s] => {
                     if let Ok(room) = room_s.parse::<usize>() {
                         data.garden_room = room.min(ROOM_COUNT - 1);
@@ -433,6 +462,18 @@ impl SaveData {
                 .then_with(|| a.elapsed_secs.total_cmp(&b.elapsed_secs))
         });
         data.high_scores.truncate(5);
+        if old_garden_order {
+            // The second and the third room have changed places since this file was written.
+            data.garden_dew.swap(1, 2);
+            for rooms in &mut data.garden_best {
+                rooms.swap(1, 2);
+            }
+        }
+        // Rooms added later open up for those who have solved everything before them.
+        let solved = |room: &usize| data.garden_best.iter().any(|best| best[*room].is_some());
+        if let Some(room) = (0..ROOM_COUNT).rev().find(solved) {
+            data.garden_room = data.garden_room.max((room + 1).min(ROOM_COUNT - 1));
+        }
         data.garden_last = data.garden_last.min(data.garden_room);
         data
     }
@@ -451,6 +492,7 @@ mod tests {
                 bgm_volume: 40,
                 control_scheme: ControlScheme::LeftHanded,
                 rumble: false,
+                big_head: true,
             },
             ..Default::default()
         };
@@ -495,6 +537,25 @@ mod tests {
     }
 
     /// The browser build reads at most 16 KiB; long ghosts may be cut, progress must not.
+    #[test]
+    fn test_new_garden_rooms_open_after_the_old_last_one() {
+        let old = "garden_order,2\ngarden,8\ngarden_best,8,29.11,1\n";
+        assert_eq!(SaveData::deserialize(old).garden_room, 9);
+        let unfinished = "garden_order,2\ngarden,8\ngarden_best,7,30.74,1\n";
+        assert_eq!(SaveData::deserialize(unfinished).garden_room, 8);
+    }
+
+    #[test]
+    fn test_old_garden_records_move_along_with_their_rooms() {
+        let old = "garden,4\ngarden_dew,1,2\ngarden_dew,2,1\ngarden_best,1,63.07,1\n";
+        let loaded = SaveData::deserialize(old);
+        assert_eq!((loaded.garden_dew[1], loaded.garden_dew[2]), (1, 2));
+        assert_eq!(loaded.garden_best[1][1], None);
+        assert_eq!(loaded.garden_best[1][2], Some(63.07));
+        // Once saved they stay where they are.
+        assert_eq!(SaveData::deserialize(&loaded.serialize()), loaded);
+    }
+
     #[test]
     fn test_garden_progress_survives_a_truncated_browser_save() {
         const BROWSER_READ_LIMIT: usize = 16_384;

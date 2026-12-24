@@ -24,6 +24,7 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `sfx_enemy_defeat.wav` / `.ogg` — Gegner besiegt
 - `sfx_player_hurt.wav` / `.ogg` — Jakob nimmt Schaden
 - `sfx_fall_apart.wav` / `.ogg` — Jakob verliert ein Leben (Kopf fliegt hoch, Kanne scheppert davon)
+- `sfx_chatter.wav` / `.ogg` — Klappergebiss wird losgeschickt
 - `sfx_sneeze.wav` / `.ogg` — Ziel der Schubkarren-Rallye: Der Schlund holt 0,85 Sekunden Luft und niest
 - `sfx_pickup.wav` / `.ogg` — Atom / Munition / Extraleben eingesammelt
 - `sfx_checkpoint.wav` / `.ogg` — Checkpoint aktiviert

@@ -33,6 +33,8 @@ pub const APEX_GRAVITY_MULT: f32 = 0.55;
 pub const APEX_VEL_THRESHOLD: f32 = 48.0;
 pub const MAX_FALL_SPEED: f32 = 560.0;
 pub const HELI_MAX_FALL_SPEED: f32 = 78.0;
+/// Deceleration of a fast fall by the rotor, gravity included.
+pub const HELI_BRAKE: f32 = 5500.0;
 
 pub const COYOTE_TIME: f32 = 0.10;
 pub const JUMP_BUFFER_TIME: f32 = 0.12;
@@ -41,11 +43,12 @@ pub const DROP_THROUGH_TIME: f32 = 0.18;
 pub const CORNER_CORRECTION_PX: f32 = 4.0;
 
 pub const PLAYER_RUN_SPEED: f32 = 235.0;
-pub const PLAYER_CROUCH_SPEED_MULT: f32 = 0.0;
 pub const GROUND_ACCEL: f32 = 2200.0;
 pub const GROUND_DECEL: f32 = 2400.0;
 pub const AIR_ACCEL: f32 = 1500.0;
 pub const AIR_DECEL: f32 = 650.0;
+/// Slow loss of a speed above the running speed.
+pub const AIR_DRAG: f32 = 160.0;
 
 pub const PLAYER_WIDTH: f32 = 26.0;
 pub const PLAYER_HEIGHT: f32 = 44.0;
@@ -74,8 +77,16 @@ pub const WHIP_BOSS_DAMAGE: i32 = 2;
 
 pub const WHIP_SWING_LATCH_RADIUS: f32 = 165.0;
 pub const WHIP_SWING_GRAVITY: f32 = 920.0;
-pub const WHIP_SWING_PUMP: f32 = 8.5;
-pub const WHIP_SWING_DAMPING: f32 = 0.997;
+/// Sideways push in px/s² while a direction is held.
+pub const WHIP_SWING_PUMP: f32 = 430.0;
+/// Share of the swing that is lost per second.
+pub const WHIP_SWING_DRAG: f32 = 0.10;
+/// Slowest start of a swing in px/s.
+pub const WHIP_SWING_KICK: f32 = 230.0;
+/// Highest point of a swing, a little above the horizontal.
+pub const WHIP_SWING_TOP: f32 = 1.75;
+pub const WHIP_SWING_MIN_LEN: f32 = 38.0;
+pub const WHIP_SWING_MAX_LEN: f32 = 128.0;
 pub const WHIP_SWING_COOLDOWN: f32 = 0.22;
 pub const WHIP_SWING_MIN_HOLD_TIME: f32 = 0.22;
 

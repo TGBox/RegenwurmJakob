@@ -96,7 +96,8 @@ impl AssetManager {
             let sfx = match ev {
                 GameEvent::PlasmaFired => SoundKey::Plasma,
                 GameEvent::MegaFired => SoundKey::MegaPlasma,
-                GameEvent::WhipCrack => SoundKey::Whip,
+                GameEvent::WhipCrack | GameEvent::SockThrown => SoundKey::Whip,
+                GameEvent::DenturesWound => SoundKey::Chatter,
                 GameEvent::WhipLatch => SoundKey::WhipLatch,
                 GameEvent::Jump => SoundKey::Jump,
                 GameEvent::HelicopterLoop => SoundKey::MenuMove,

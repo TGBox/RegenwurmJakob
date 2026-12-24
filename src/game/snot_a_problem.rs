@@ -126,6 +126,10 @@ impl SnotAProblemState {
         self.mucus_invuln_timer = (self.mucus_invuln_timer - dt).max(0.0);
         self.monster_bite_timer = (self.monster_bite_timer - dt).max(0.0);
 
+        // Sepp gets tougher with every round: his cord lasts longer and he shoves harder.
+        let later = f32::from(self.round) - 1.0;
+        let wear = 22 - 3 * i32::from(self.round);
+
         // 1. Player horizontal steering, bounce kick, and whip slam.
         let move_x = (input.right as i8 - input.left as i8) as f32;
         self.jim_vx = approach(self.jim_vx, move_x * 265.0, 920.0 * dt);
@@ -142,7 +146,7 @@ impl SnotAProblemState {
             let dy = (self.mucus_y - self.jim_y).abs();
             if dx.abs() <= 96.0 && dy <= 52.0 {
                 let push_dir = if dx >= 0.0 { 1.0 } else { -1.0 };
-                self.mucus_vx += push_dir * 310.0;
+                self.mucus_vx += push_dir * (310.0 - 35.0 * later);
                 self.mucus_vy -= 120.0;
                 self.score_gained += 100;
                 events.push(GameEvent::EnemyHit);
@@ -151,7 +155,7 @@ impl SnotAProblemState {
 
         // 2. Major Mucus AI steering (gets faster each round).
         self.mucus_ai_timer += dt;
-        let ai_speed = 135.0 + (self.round as f32 - 1.0) * 35.0;
+        let ai_speed = 135.0 + later * 35.0;
         let to_jim = (self.jim_x - self.mucus_x).signum();
         let target_vx = if self.mucus_ai_timer.sin() > -0.4 {
             to_jim * ai_speed
@@ -186,7 +190,14 @@ impl SnotAProblemState {
             let ay = GRAVITY - SPRING_K * stretch - DAMPING * (*vy);
             *vy = (*vy + ay * dt).clamp(-460.0, 460.0);
             *x += *vx * dt;
-            *y = (*y + *vy * dt).clamp(self.anchor_y + 24.0, self.monster_y + 8.0);
+            *y += *vy * dt;
+            let highest = self.anchor_y + 24.0;
+            if *y < highest {
+                // Bumps his head and drops again at once.
+                *y = highest;
+                *vy = vy.abs() * 0.35;
+            }
+            *y = y.min(self.monster_y + 8.0);
         }
 
         // 4. Body-to-body elastic slam between Jim and Major Mucus.
@@ -204,8 +215,8 @@ impl SnotAProblemState {
 
             let rel_vx = self.jim_vx - self.mucus_vx;
             let impulse = (rel_vx * nx).max(115.0);
-            self.mucus_vx += nx * impulse * 1.15;
-            self.jim_vx -= nx * impulse * 0.85;
+            self.mucus_vx += nx * impulse * (1.15 - 0.15 * later);
+            self.jim_vx -= nx * impulse * (0.7 + 0.35 * later);
             events.push(GameEvent::BungeeSnap);
         }
 
@@ -214,7 +225,7 @@ impl SnotAProblemState {
             self.mucus_x = self.left_wall_x + 20.0;
             self.mucus_vx = 240.0;
             if self.mucus_invuln_timer <= 0.0 {
-                self.mucus_cord_hp = (self.mucus_cord_hp - 34).max(0);
+                self.mucus_cord_hp = (self.mucus_cord_hp - wear).max(0);
                 self.mucus_invuln_timer = 0.45;
                 self.score_gained += 250;
                 events.push(GameEvent::BungeeSnap);
@@ -224,7 +235,7 @@ impl SnotAProblemState {
             self.mucus_x = self.right_wall_x - 20.0;
             self.mucus_vx = -240.0;
             if self.mucus_invuln_timer <= 0.0 {
-                self.mucus_cord_hp = (self.mucus_cord_hp - 34).max(0);
+                self.mucus_cord_hp = (self.mucus_cord_hp - wear).max(0);
                 self.mucus_invuln_timer = 0.45;
                 self.score_gained += 250;
                 events.push(GameEvent::BungeeSnap);
@@ -236,7 +247,7 @@ impl SnotAProblemState {
             self.jim_x = self.left_wall_x + 20.0;
             self.jim_vx = 220.0;
             if self.jim_invuln_timer <= 0.0 {
-                self.jim_cord_hp = (self.jim_cord_hp - 24).max(0);
+                self.jim_cord_hp = (self.jim_cord_hp - 17).max(0);
                 self.jim_invuln_timer = 0.6;
                 events.push(GameEvent::PlayerHurt);
             }
@@ -244,7 +255,7 @@ impl SnotAProblemState {
             self.jim_x = self.right_wall_x - 20.0;
             self.jim_vx = -220.0;
             if self.jim_invuln_timer <= 0.0 {
-                self.jim_cord_hp = (self.jim_cord_hp - 24).max(0);
+                self.jim_cord_hp = (self.jim_cord_hp - 17).max(0);
                 self.jim_invuln_timer = 0.6;
                 events.push(GameEvent::PlayerHurt);
             }
@@ -255,7 +266,7 @@ impl SnotAProblemState {
             self.jim_vy = -340.0;
             self.monster_bite_timer = 0.35;
             if self.jim_invuln_timer <= 0.0 {
-                self.jim_cord_hp = (self.jim_cord_hp - 20).max(0);
+                self.jim_cord_hp = (self.jim_cord_hp - 13).max(0);
                 self.jim_invuln_timer = 0.65;
                 events.push(GameEvent::PlayerHurt);
             }
@@ -264,7 +275,7 @@ impl SnotAProblemState {
             self.mucus_vy = -340.0;
             self.monster_bite_timer = 0.35;
             if self.mucus_invuln_timer <= 0.0 {
-                self.mucus_cord_hp = (self.mucus_cord_hp - 25).max(0);
+                self.mucus_cord_hp = (self.mucus_cord_hp - wear * 3 / 4).max(0);
                 self.mucus_invuln_timer = 0.5;
                 self.score_gained += 200;
                 events.push(GameEvent::EnemyHit);

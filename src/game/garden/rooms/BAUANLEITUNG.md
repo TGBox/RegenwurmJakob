@@ -21,6 +21,9 @@ Spalten und Zeilen zählen ab 0, Fehlermeldungen im Spiel dagegen ab 1 (erste Ka
 | `#` | Erde |
 | `:` | lockere Erde, nur das Vorderteil gräbt sie weg |
 | `^` | Dornen, tödlich für Jakob, harmlos für das Hinterteil |
+| `=` | Kruste, trägt beide Hälften, bricht aber unter dem ganzen Jakob |
+| `~` | Wasser, tödlich für Jakob, das Hinterteil schwimmt darauf als Floß |
+| `p` | Hüpfpilz, zwei nebeneinander sehen am besten aus |
 | `S` / `X` | Start / Ausgang (beide Pflicht) |
 | `c` | Leuchtpilz (Checkpoint) |
 | `o` | Tautropfen |
@@ -39,6 +42,11 @@ Spalten und Zeilen zählen ab 0, Fehlermeldungen im Spiel dagegen ab 1 (erste Ka
 | Wurf flach | 1,7 | landet bei 5,5, rutscht bis 6,4 |
 | Wurf steil | 6,5 | landet bei 6,9, rutscht bis 7,2 |
 
+- Der Hüpfpilz wirft den ganzen Jakob 5,7 Kacheln hoch, das Vorderteil 9 und das Hinterteil 8,5
+  (über dem Boden neben dem Pilz gemessen).
+- Ein Floß treibt leer 1,2 Kacheln pro Sekunde nach rechts, mit Jakob an Bord 3,6. Es passt unter
+  Blöcken hindurch, die eine Kachel über dem Wasser hängen, Jakob nicht.
+- Zerbrochene Kruste ist nach einem Tod wieder heil.
 - Stufen bis 3 Kacheln schafft jeder, 4 bis 6 nur mit dem Hinterteil als Feder.
 - Durch 1 Kachel hohe Gänge passt nur das Vorderteil.
 - Käfer riechen das Hinterteil bis 9 Kacheln weit auf gleicher Höhe und kauen 4 Sekunden

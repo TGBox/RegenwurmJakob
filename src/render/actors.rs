@@ -1,8 +1,11 @@
 //! Actor layer: pickups, enemies, bosses, player, projectiles and particles.
 
+use super::scenery::frame_at;
 use super::*;
 use crate::assets::sheets::{Pose, Sheet};
 use crate::game::entities::SHOT_WINDUP;
+use crate::game::gadgets::Gadget;
+use crate::game::gnomes;
 use crate::game::terrain::{lift_at, tilt_at, walks_on_hills};
 pub(super) fn draw_pickups(state: &GameState, assets: &AssetManager) {
     for p in &state.level.pickups {
@@ -21,11 +24,37 @@ pub(super) fn draw_pickups(state: &GameState, assets: &AssetManager) {
                 .draw(Sheet::HeroHead, 1, at, vec2(26.0, 24.0), pose);
             continue;
         }
+        if let PickupKind::Gnome(index) = p.kind {
+            // Only the shine is left of those that were found before.
+            let known = state.save_data.has_gnome(state.current_stage, index);
+            let alpha = if known { 0.35 } else { 1.0 };
+            let at = vec2(p.pos.x, p.pos.y + bob_y);
+            let out = gnomes::peeks_out(p.pos.distance(state.player.center()));
+            if out > 0.0 {
+                // Pops out a little too big and settles.
+                let size = 0.62 * out * (1.0 + 0.5 * (out * std::f32::consts::PI).sin());
+                let tint = Color::new(1.0, 1.0, 1.0, alpha);
+                draw_gnome(assets, at, size, state.sim_time, tint);
+            } else {
+                draw_glint(at, state.sim_time + p.pos.x, alpha);
+            }
+            continue;
+        }
+        if let PickupKind::Gadget(gadget) = p.kind {
+            draw_gadget(
+                assets,
+                gadget,
+                vec2(p.pos.x, p.pos.y + bob_y),
+                0.85,
+                state.sim_time,
+            );
+            continue;
+        }
         let (frame, scale) = match p.kind {
             PickupKind::Atom => (27, 0.32),
             PickupKind::SuperAtom => (28, 0.42),
             PickupKind::PlasmaCell => (29, 0.42),
-            PickupKind::MegaPlasmaPack | PickupKind::ExtraLife => (30, 0.42),
+            _ => (30, 0.42),
         };
         draw_special(
             assets,
@@ -248,10 +277,63 @@ pub(super) fn draw_player(state: &GameState, assets: &AssetManager) {
 
     if p.muzzle_flash_timer > 0.0 {
         let m = gun_tip(p, feet);
-        draw_circle(m.x, m.y, 9.0, Color::from_rgba(255, 190, 60, 150));
-        draw_circle(m.x, m.y, 6.0, Color::from_rgba(150, 255, 190, 230));
-        draw_circle(m.x, m.y, 3.0, WHITE);
+        // Jet of plasma that leaves the muzzle.
+        let aim = p.aim_dir.vector();
+        let flash = Pose {
+            scale: (0.55, 0.8),
+            rotation: aim.y.atan2(aim.x),
+            ..Default::default()
+        };
+        let frame = 6 + (state.sim_time * 60.0) as u32 % 4;
+        assets
+            .sheets
+            .draw(Sheet::Effects, frame, m, vec2(24.0, 24.0), flash);
     }
+}
+
+/// Star of light that flashes up every now and then where something is hidden.
+fn draw_glint(at: Vec2, time: f32, alpha: f32) {
+    let flash = (time * 2.6).sin().max(0.0);
+    let arm = (flash * 7.0).round();
+    let gold = Color::new(1.0, 0.86, 0.35, alpha * flash);
+    draw_rectangle(at.x - arm, at.y - 0.5, arm * 2.0 + 1.0, 1.0, gold);
+    draw_rectangle(at.x - 0.5, at.y - arm, 1.0, arm * 2.0 + 1.0, gold);
+    let core = Color::new(1.0, 1.0, 0.9, alpha * flash);
+    draw_rectangle(at.x - 1.0, at.y - 1.0, 3.0, 3.0, core);
+}
+
+/// Golden gnome turning round.
+pub(super) fn draw_gnome(assets: &AssetManager, center: Vec2, scale: f32, time: f32, tint: Color) {
+    let pose = Pose {
+        scale: (scale, scale),
+        tint,
+        ..Default::default()
+    };
+    let frame = frame_at(time, 8.0, 8);
+    let middle = vec2(22.0, 39.0);
+    assets
+        .sheets
+        .draw(Sheet::GnomeGold, frame, center, middle, pose);
+}
+
+/// Special ammunition as it lies around or is shown next to its counter.
+pub(super) fn draw_gadget(
+    assets: &AssetManager,
+    gadget: Gadget,
+    center: Vec2,
+    scale: f32,
+    time: f32,
+) {
+    let pose = Pose {
+        flip: true,
+        scale: (scale, scale),
+        ..Default::default()
+    };
+    let (sheet, frame, anchor) = match gadget {
+        Gadget::Dentures => (Sheet::Dentures, frame_at(time, 6.0, 6), vec2(24.0, 24.0)),
+        Gadget::Sock => (Sheet::Props, 6, vec2(32.0, 32.0)),
+    };
+    assets.sheets.draw(sheet, frame, center, anchor, pose);
 }
 
 pub(super) fn draw_projectiles(state: &GameState, assets: &AssetManager) {
@@ -276,6 +358,19 @@ pub(super) fn draw_projectiles(state: &GameState, assets: &AssetManager) {
                     .sheets
                     .draw(Sheet::Props, frame, at, anchor, Pose::default());
             }
+            ProjectileKind::Dentures => {
+                let feet = vec2(proj.pos.x, proj.pos.y + proj.radius + 1.0);
+                let pose = Pose {
+                    flip: proj.vel.x > 0.0,
+                    ..Default::default()
+                };
+                let frame = frame_at(state.sim_time, 20.0, 6);
+                let anchor = vec2(24.0, 45.0);
+                assets
+                    .sheets
+                    .draw(Sheet::Dentures, frame, feet, anchor, pose);
+            }
+            ProjectileKind::Sock => draw_flying_sock(state, assets, proj),
             ProjectileKind::Fireball => draw_shot(state, assets, proj, 14, 1.0),
             ProjectileKind::Torpedo => draw_shot(state, assets, proj, 18, 1.0),
             ProjectileKind::AcidBlob => draw_shot(state, assets, proj, 20, 1.0),
@@ -307,6 +402,32 @@ pub(super) fn draw_projectiles(state: &GameState, assets: &AssetManager) {
             }
         }
     }
+}
+
+/// Whirling sock with the smell it leaves behind.
+fn draw_flying_sock(state: &GameState, assets: &AssetManager, sock: &Projectile) {
+    let at = vec2(sock.pos.x, sock.pos.y);
+    for i in 1..5 {
+        let back = i as f32;
+        let puff = at - vec2(sock.vel.x, sock.vel.y) * (back * 0.022);
+        let pose = Pose {
+            scale: (0.34 + back * 0.09, 0.34 + back * 0.09),
+            rotation: back * 1.9 + state.sim_time * 3.0,
+            tint: Color::new(0.62, 0.86, 0.22, 0.62 - back * 0.12),
+            ..Default::default()
+        };
+        assets
+            .sheets
+            .draw(Sheet::Effects, 25 + i % 2, puff, vec2(24.0, 24.0), pose);
+    }
+    let pose = Pose {
+        rotation: state.sim_time * 17.0,
+        scale: (0.85, 0.85),
+        ..Default::default()
+    };
+    assets
+        .sheets
+        .draw(Sheet::Props, 6, at, vec2(32.0, 32.0), pose);
 }
 
 /// Animated shot, turned into its direction of flight.
