@@ -252,6 +252,197 @@ fn test_whip_swing_latch_pendulum_and_release_jump() {
 }
 
 #[test]
+fn test_swing_turns_smoothly_and_keeps_its_momentum() {
+    use super::player::WhipSwing;
+    for rope_len in [40.0, 80.0, 126.0_f32] {
+        for push in [0.0, 1.0, -1.0] {
+            let mut swing = WhipSwing {
+                hook_index: 0,
+                rope_len,
+                angle: 0.0,
+                angular_vel: 400.0 / rope_len,
+                hold_timer: 0.0,
+            };
+            let (mut hanging, mut longest_hang, mut late_reach) = (0.0_f32, 0.0_f32, 0.0_f32);
+            for step in 0..1200 {
+                swing.step_pendulum(push, FIXED_DT);
+                let still = (swing.angular_vel * rope_len).abs() < 45.0;
+                hanging = if still { hanging + FIXED_DT } else { 0.0 };
+                longest_hang = longest_hang.max(hanging);
+                if step > 840 {
+                    late_reach = late_reach.max(swing.angle.abs());
+                }
+            }
+            // A thrown ball needs just as long for its turn at the top.
+            assert!(
+                longest_hang < 0.16,
+                "hangs {longest_hang} s at {rope_len}, {push}"
+            );
+            assert!(
+                late_reach > 0.6,
+                "dies down: {late_reach} at {rope_len}, {push}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_speed_from_a_swing_carries_through_the_air() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.player.pos.y -= 200.0;
+    state.player.on_ground = false;
+    state.player.vel = Vec2::new(360.0, -200.0);
+    let along = InputState {
+        right: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 0.4, &along);
+    assert!(state.player.vel.x > 280.0, "{:?}", state.player.vel);
+    // Steering back still works at once.
+    let back = InputState {
+        left: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 0.3, &back);
+    assert!(state.player.vel.x < 0.0);
+}
+
+#[test]
+fn test_aiming_down_while_running_does_not_stop_him() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    step_seconds(&mut state, 0.5, &InputState::default());
+    let mut input = InputState {
+        right: true,
+        down: true,
+        ..Default::default()
+    };
+    step_seconds(&mut state, 0.4, &input);
+    assert!(state.player.on_ground && !state.player.crouching);
+    assert!(state.player.vel.x > 200.0);
+    input.right = false;
+    step_seconds(&mut state, 0.4, &input);
+    assert!(state.player.crouching && state.player.vel.x == 0.0);
+}
+
+#[test]
+fn test_picture_does_not_bob_with_every_jump() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.level.enemies.clear();
+    step_seconds(&mut state, 2.0, &InputState::default());
+    let (level, ground) = (state.camera.pos.y, state.player.pos.y);
+    let (mut highest, mut moved) = (0.0_f32, 0.0_f32);
+    for step in 0..240 {
+        let input = InputState {
+            jump_pressed: step % 120 == 0,
+            jump_held: step % 120 < 60,
+            ..Default::default()
+        };
+        state.step_fixed(FIXED_DT, &input);
+        highest = highest.max(ground - state.player.pos.y);
+        moved = moved.max((state.camera.pos.y - level).abs());
+        // His head has to fit below the HUD even if it shoots up diagonally.
+        let neck = super::constants::WHIP_REACH * std::f32::consts::FRAC_1_SQRT_2;
+        let head = state.player.pos.y - state.camera.pos.y - neck;
+        assert!(head > 34.0, "{head}");
+    }
+    assert!(highest > 100.0 && moved < 4.0, "{highest} {moved}");
+    // A fall is followed at once.
+    state.player.pos.y -= 400.0;
+    state.player.on_ground = false;
+    step_seconds(&mut state, 1.5, &InputState::default());
+    let feet = state.player.pos.y - state.camera.pos.y;
+    assert!((120.0..260.0).contains(&feet), "{feet}");
+}
+
+#[test]
+fn test_bosses_get_tougher_with_the_difficulty() {
+    use super::save::Difficulty;
+    let health = |difficulty| {
+        let mut state = GameState::new();
+        state.save_data.settings.difficulty = difficulty;
+        state.start_stage(super::level::StageId::Buttville, false);
+        assert_eq!(state.boss.hp, state.boss.max_hp);
+        assert_eq!(
+            state.level.initial_boss.hp, state.boss.hp,
+            "after a retry too"
+        );
+        state.boss.hp
+    };
+    let [easy, normal, hard] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard].map(health);
+    assert!(easy < normal && normal < hard);
+}
+
+#[test]
+fn test_picture_stays_calm_while_swinging() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.level.enemies.clear();
+    let hook = state.level.whip_hooks[0].pos;
+    state.player.pos = hook + Vec2::new(-100.0, 40.0);
+    state.player.on_ground = false;
+    state.camera = super::camera::GameCamera::new(state.player.pos);
+    let (mut lowest, mut highest) = (f32::MAX, f32::MIN);
+    for step in 0..720 {
+        let right = state.player.swing.is_none_or(|s| s.angular_vel > 0.0);
+        let input = InputState {
+            whip_pressed: step == 0,
+            right,
+            left: !right,
+            ..Default::default()
+        };
+        state.step_fixed(FIXED_DT, &input);
+        let on_screen = state.player.center() - state.camera.pos;
+        assert!((20.0..620.0).contains(&on_screen.x) && (20.0..340.0).contains(&on_screen.y));
+        if step > 240 {
+            lowest = lowest.min(state.camera.pos.x);
+            highest = highest.max(state.camera.pos.x);
+        }
+    }
+    assert!(highest - lowest < 50.0, "sways by {}", highest - lowest);
+}
+
+#[test]
+fn test_bungee_never_sticks_to_the_ceiling() {
+    let mut duel = super::snot_a_problem::SnotAProblemState::default();
+    let highest = duel.anchor_y + 24.0;
+    let (mut stuck, mut events) = (0, Vec::new());
+    for step in 0..2400 {
+        let input = InputState {
+            jump_pressed: step % 30 == 0,
+            ..Default::default()
+        };
+        duel.step(FIXED_DT, &input, &mut events);
+        stuck = if duel.jim_y <= highest { stuck + 1 } else { 0 };
+        assert!(stuck < 4, "hangs at the top");
+    }
+}
+
+#[test]
+fn test_latching_a_hook_keeps_place_and_speed() {
+    let mut state = GameState::new();
+    state.start_new_game();
+    let hook = state.level.whip_hooks[0].pos;
+    state.player.pos = Vec2::new(hook.x - 130.0, hook.y + 20.0);
+    state.player.vel = Vec2::new(150.0, 280.0);
+    state.player.on_ground = false;
+    let (before, speed) = (state.player.center(), state.player.vel.length());
+    state.step_fixed(
+        FIXED_DT,
+        &InputState {
+            whip_pressed: true,
+            right: true,
+            ..Default::default()
+        },
+    );
+    assert!(state.player.swing.is_some());
+    assert!(before.distance(state.player.center()) < 8.0, "no jerk");
+    assert!(state.player.vel.length() > speed * 0.8, "no lost swing");
+}
+
+#[test]
 fn test_tire_stack_bounce_and_super_bounce() {
     let mut state = GameState::new();
     state.start_new_game();
@@ -390,14 +581,14 @@ fn test_chuck_boss_phases_defeat_and_cow_finale_level_clear() {
     assert_eq!(state.boss.phase, BossPhase::Phase1);
 
     // Damage through Phase 2 & Phase 3.
-    assert!(!state.boss.take_damage(45));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 2));
     assert_eq!(state.boss.phase, BossPhase::Phase2);
-    assert!(!state.boss.take_damage(30));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 3));
     assert_eq!(state.boss.phase, BossPhase::Phase3);
 
     // Final blow defeats Chuck -> triggers explosions -> CowOrbitFinale -> LevelClear.
     let mut projs = Vec::new();
-    assert!(state.boss.take_damage(30));
+    assert!(state.boss.take_damage(state.boss.max_hp));
     assert_eq!(state.boss.phase, BossPhase::Defeated);
 
     let mut saw_finale = false;
@@ -859,11 +1050,11 @@ fn test_what_the_heck_level_snowman_fireballs_and_evil_the_cat() {
     );
     state.step_fixed(FIXED_DT, &InputState::default());
     assert!(state.boss.active);
-    assert!(!state.boss.take_damage(55));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 2));
     assert_eq!(state.boss.phase, BossPhase::Phase2);
-    assert!(!state.boss.take_damage(35));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 3));
     assert_eq!(state.boss.phase, BossPhase::Phase3);
-    assert!(state.boss.take_damage(35));
+    assert!(state.boss.take_damage(state.boss.max_hp));
     assert_eq!(state.boss.phase, BossPhase::Defeated);
 }
 
@@ -1168,11 +1359,11 @@ fn test_mecha_feline_boss_phases_torpedoes_and_defeat() {
         .any(|p| p.kind == ProjectileKind::Torpedo));
 
     // Phase transitions -> defeat -> Cow Orbit finale -> LevelClear.
-    assert!(!state.boss.take_damage(60));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 2));
     assert_eq!(state.boss.phase, BossPhase::Phase2);
-    assert!(!state.boss.take_damage(40));
+    assert!(!state.boss.take_damage(state.boss.max_hp / 3));
     assert_eq!(state.boss.phase, BossPhase::Phase3);
-    assert!(state.boss.take_damage(60));
+    assert!(state.boss.take_damage(state.boss.max_hp));
     assert_eq!(state.boss.phase, BossPhase::Defeated);
 
     step_seconds(&mut state, 4.8, &InputState::default());
@@ -1625,8 +1816,8 @@ fn test_settings_menu_difficulty_volume_control_scheme_and_f5_reload_toast() {
         ControlScheme::ClassicArrows
     );
 
-    // Row 5 (below the vibration) triggers asset hot-reload request!
-    for _ in 0..2 {
+    // Row 8 (below vibration, picture format, tube filter and giant head) reloads the sounds.
+    for _ in 0..5 {
         state.step(
             0.016,
             &InputState {
@@ -2718,4 +2909,233 @@ fn test_duel_waits_for_the_sign_to_leave() {
         state.step(FIXED_DT, &kick);
     }
     assert!(state.snot_duel.jim_x > before.jim_x);
+}
+
+/// Level ground without anybody on it, Jakob standing at its left.
+fn empty_range() -> GameState {
+    let mut state = GameState::new();
+    state.start_new_game();
+    state.level.enemies.clear();
+    state.level.platforms.truncate(1);
+    state.level.platforms[0].rect = Rect::new(0.0, 500.0, 2000.0, 100.0);
+    state.level.hazards.clear();
+    state.hills.clear();
+    state.level.pickups.clear();
+    state.player.pos = Vec2::new(300.0, 500.0 - PLAYER_HEIGHT);
+    step_seconds(&mut state, 0.2, &InputState::default());
+    // Only the gadgets, no plasma in between.
+    state.player.plasma_ammo = 0.0;
+    state
+}
+
+#[test]
+fn test_every_level_hides_both_gadgets() {
+    use super::gadgets::Gadget;
+    for stage in super::level::StageId::ALL {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        if state.screen != GameScreen::Playing {
+            continue;
+        }
+        for gadget in [Gadget::Dentures, Gadget::Sock] {
+            let kind = PickupKind::Gadget(gadget);
+            assert!(
+                state.level.pickups.iter().any(|pickup| pickup.kind == kind),
+                "{stage:?} {gadget:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_gadgets_fly_along_with_the_plasma_until_used_up() {
+    use super::gadgets::Gadget;
+    let mut state = empty_range();
+    let at = state.player.center();
+    for gadget in [Gadget::Sock, Gadget::Dentures, Gadget::Dentures] {
+        state
+            .level
+            .pickups
+            .push(Pickup::new(at, PickupKind::Gadget(gadget), 0.0));
+    }
+    state.step_fixed(FIXED_DT, &InputState::default());
+    // The dentures push the sock out, the second set adds to the first.
+    let supply = Gadget::Dentures.supply() * 2;
+    assert_eq!(state.player.gadget, Some((Gadget::Dentures, supply)));
+    state.player.gadget = Some((Gadget::Dentures, 2));
+    state.player.plasma_ammo = 100.0;
+    let shoot = InputState {
+        shoot_held: true,
+        ..InputState::default()
+    };
+    let mut fired = [0, 0];
+    for _ in 0..240 {
+        state.step_fixed(FIXED_DT, &shoot);
+        for event in state.drain_events() {
+            fired[0] += u32::from(event == GameEvent::PlasmaFired);
+            fired[1] += u32::from(event == GameEvent::DenturesWound);
+        }
+    }
+    // As much plasma as without them.
+    assert!(fired[0] >= 14, "{fired:?}");
+    assert_eq!(fired[1], 2);
+    assert_eq!(state.player.gadget, None);
+}
+
+#[test]
+fn test_dentures_hop_along_and_turn_round_at_walls() {
+    use super::gadgets::Gadget;
+    let mut state = empty_range();
+    let mut wall = state.level.platforms[0].clone();
+    wall.rect = Rect::new(700.0, 300.0, 60.0, 200.0);
+    state.level.platforms.push(wall);
+    state.player.gadget = Some((Gadget::Dentures, 1));
+    let shoot = InputState {
+        shoot_pressed: true,
+        ..InputState::default()
+    };
+    state.step_fixed(FIXED_DT, &shoot);
+    let (mut furthest, mut last, mut hops) = (0.0_f32, 0.0, 0);
+    let mut rising = false;
+    while let Some(teeth) = state.projectiles.first() {
+        assert!(
+            teeth.pos.y + teeth.radius <= 501.0,
+            "stays above the ground"
+        );
+        assert!(teeth.pos.x < 710.0, "stays out of the wall");
+        furthest = furthest.max(teeth.pos.x);
+        last = teeth.pos.x;
+        hops += u32::from(teeth.vel.y < 0.0 && !rising);
+        rising = teeth.vel.y < 0.0;
+        state.step_fixed(FIXED_DT, &InputState::default());
+    }
+    assert!(
+        furthest > 670.0 && last < furthest - 150.0,
+        "{furthest} {last}"
+    );
+    assert!(hops > 3, "{hops}");
+}
+
+#[test]
+fn test_dentures_bite_several_times_and_the_sock_comes_back() {
+    use super::entities::{Enemy, EnemyKind};
+    use super::gadgets::Gadget;
+    use super::ProjectileKind;
+    let shoot = InputState {
+        shoot_pressed: true,
+        ..InputState::default()
+    };
+    let mut state = empty_range();
+    let mut target = Enemy::new(1, EnemyKind::LabMutant, Vec2::new(520.0, 0.0), 520.0, 520.0);
+    target.pos.y = 500.0 - target.size.y;
+    target.home_pos = target.pos;
+    target.hp = 50;
+    state.level.enemies.push(target);
+    state.player.gadget = Some((Gadget::Sock, 1));
+    state.player.invuln_timer = 99.0;
+    state.step_fixed(FIXED_DT, &shoot);
+    assert_eq!(state.player.gadget, None);
+    let idle = InputState::default();
+    let mut hits = 0;
+    let mut hp = 50;
+    while !state.projectiles.is_empty() {
+        state.step_fixed(FIXED_DT, &idle);
+        state.projectiles.retain(|shot| shot.from_player);
+        hits += u32::from(state.level.enemies[0].hp < hp);
+        hp = state.level.enemies[0].hp;
+    }
+    // Once on the way out and once on the way back, then Jakob has caught it.
+    assert_eq!(hits, 2);
+    assert_eq!(state.player.gadget, Some((Gadget::Sock, 1)));
+
+    state.player.gadget = Some((Gadget::Dentures, 1));
+    state.step_fixed(FIXED_DT, &shoot);
+    let hp = state.level.enemies[0].hp;
+    step_seconds(&mut state, 1.2, &idle);
+    assert!(state.level.enemies[0].hp < hp);
+    assert!(state
+        .projectiles
+        .iter()
+        .any(|shot| shot.kind == ProjectileKind::Dentures && shot.vel.x < 0.0));
+}
+
+#[test]
+fn test_three_golden_gnomes_hide_in_every_level() {
+    use super::gnomes::{live_in, PER_STAGE, TOTAL};
+    let mut total = 0;
+    for stage in super::level::StageId::ALL {
+        let mut state = GameState::new();
+        state.start_stage(stage, false);
+        assert_eq!(live_in(stage), state.screen == GameScreen::Playing);
+        if !live_in(stage) {
+            continue;
+        }
+        let mut gnomes: Vec<_> = state
+            .level
+            .pickups
+            .iter()
+            .filter(|loot| matches!(loot.kind, PickupKind::Gnome(_)))
+            .map(|loot| loot.pos)
+            .collect();
+        assert_eq!(gnomes.len(), PER_STAGE, "{stage:?}");
+        gnomes.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert!(gnomes.windows(2).all(|pair| pair[1].x - pair[0].x > 300.0));
+        for gnome in &gnomes {
+            let body = super::math::Rect::from_center(*gnome, 40.0, 60.0);
+            let rock = state.level.platforms.iter().map(|p| p.rect);
+            let danger = state.level.hazards.iter().map(|h| h.rect);
+            let mut all = rock.chain(danger);
+            assert!(!all.any(|r| r.intersects(body)), "{stage:?}: {gnome:?}");
+        }
+        for loot in &state.level.pickups {
+            let away = |g: &Vec2| *g == loot.pos || g.distance(loot.pos) > 100.0;
+            assert!(gnomes.iter().all(away), "{stage:?}: {:?}", loot.pos);
+        }
+        total += gnomes.len() as u32;
+    }
+    assert_eq!(total, TOTAL);
+}
+
+#[test]
+fn test_gnomes_are_saved_and_unlock_rewards() {
+    use super::gadgets::Gadget;
+    use super::gnomes::{live_in, FOR_BIG_HEAD, TOTAL};
+    use super::level::StageId;
+    use super::save::SaveData;
+    let mut state = GameState::new();
+    state.start_new_game();
+    let gnome = state
+        .level
+        .pickups
+        .iter()
+        .find(|loot| loot.kind == PickupKind::Gnome(1))
+        .expect("gnome")
+        .pos;
+    state.level.enemies.clear();
+    state.save_dirty = false;
+    state.player.pos = gnome;
+    state.step_fixed(FIXED_DT, &InputState::default());
+    assert!(state.save_dirty && state.save_data.has_gnome(StageId::NewJunkCity, 1));
+    let stored = SaveData::deserialize(&state.save_data.serialize());
+    assert_eq!(stored.gnomes, state.save_data.gnomes);
+    // The same one does not count twice.
+    let score = state.score;
+    state.collect_gnome(1, gnome);
+    assert_eq!(state.save_data.gnomes_found(), 1);
+    assert_eq!(state.score, score + 100);
+
+    for stage in StageId::ALL.into_iter().filter(|stage| live_in(*stage)) {
+        for index in 0..3 {
+            state.current_stage = stage;
+            state.collect_gnome(index, gnome);
+            let found = state.save_data.gnomes_found();
+            assert_eq!(state.save_data.wears_big_head(), found >= FOR_BIG_HEAD);
+            assert_eq!(state.save_data.has_endless_gadgets(), found >= TOTAL);
+        }
+    }
+    assert!(state.save_data.has_endless_gadgets());
+    state.player.gadget = Some((Gadget::Sock, 1));
+    state.player.gadget_cooldown = 0.0;
+    state.try_fire_gadget();
+    assert_eq!(state.player.gadget, Some((Gadget::Sock, 1)));
 }

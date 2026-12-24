@@ -1,10 +1,12 @@
 //! Player entity state, 8-way aiming, whip combat, swing pendulum, and health/ammo logic.
 
 use super::constants::{
-    HURT_DURATION, INVULN_DURATION, MAX_SUPER_HEALTH, PLASMA_REGEN_CAP, PLAYER_CROUCH_HEIGHT,
-    PLAYER_HEIGHT, PLAYER_WIDTH, RESPAWN_INVULN, START_HEALTH, START_LIVES, WHIP_ACTIVE_END,
-    WHIP_ACTIVE_START, WHIP_DURATION, WHIP_REACH,
+    HURT_DURATION, INVULN_DURATION, KNOCKBACK_X, KNOCKBACK_Y, MAX_SUPER_HEALTH, PLASMA_REGEN_CAP,
+    PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_WIDTH, RESPAWN_INVULN, START_HEALTH, START_LIVES,
+    WHIP_ACTIVE_END, WHIP_ACTIVE_START, WHIP_DURATION, WHIP_REACH, WHIP_SWING_DRAG,
+    WHIP_SWING_GRAVITY, WHIP_SWING_MAX_LEN, WHIP_SWING_MIN_LEN, WHIP_SWING_PUMP, WHIP_SWING_TOP,
 };
+use super::gadgets::Gadget;
 use super::math::{approach, Rect, Vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,51 @@ pub struct WhipSwing {
     pub hold_timer: f32,
 }
 
+impl WhipSwing {
+    /// Pixels per second when the neck changes its length by itself.
+    const REEL_SPEED: f32 = 420.0;
+
+    /// Up and down change the length of the neck, a length out of range is pulled in quickly.
+    pub fn reel_neck(&mut self, climb: f32, dt: f32) {
+        const CLIMB_SPEED: f32 = 95.0;
+        let range = WHIP_SWING_MIN_LEN..=WHIP_SWING_MAX_LEN;
+        let before = self.rope_len;
+        if range.contains(&before) {
+            let wanted = before + climb * CLIMB_SPEED * dt;
+            self.rope_len = wanted.clamp(*range.start(), *range.end());
+        } else {
+            let wanted = before.clamp(*range.start(), *range.end());
+            self.rope_len = approach(before, wanted, Self::REEL_SPEED * dt);
+        }
+        // The speed along the arc stays the same.
+        self.angular_vel *= before / self.rope_len;
+    }
+
+    pub fn shorten_neck(&mut self, dt: f32) {
+        let before = self.rope_len;
+        self.rope_len = (before - 2.0 * Self::REEL_SPEED * dt).max(before.min(WHIP_SWING_MIN_LEN));
+        self.angular_vel *= before / self.rope_len;
+    }
+
+    /// Free pendulum: gravity alone turns him around, a held direction gives it a push.
+    pub fn step_pendulum(&mut self, push: f32, dt: f32) {
+        // Holding on against the swing brakes only a little, so it never dies.
+        let with_swing = push * self.angular_vel >= 0.0;
+        let push = push * WHIP_SWING_PUMP * if with_swing { 1.0 } else { 0.2 };
+        let (sin, cos) = self.angle.sin_cos();
+        let pull = push * cos.max(0.0) - WHIP_SWING_GRAVITY * sin;
+        self.angular_vel += pull / self.rope_len * dt;
+        self.angular_vel *= 1.0 - WHIP_SWING_DRAG * dt;
+        // Never faster than a fall from the highest point allows.
+        let height = (cos - WHIP_SWING_TOP.cos()).max(0.0);
+        let fastest = (2.0 * WHIP_SWING_GRAVITY / self.rope_len * height).sqrt();
+        if self.angle.abs() < WHIP_SWING_TOP {
+            self.angular_vel = self.angular_vel.clamp(-fastest, fastest);
+        }
+        self.angle += self.angular_vel * dt;
+    }
+}
+
 /// Jakob on his way through a `FlushPipe` of the level.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PipeRide {
@@ -128,10 +175,15 @@ pub struct Player {
     pub whip_dir: AimDir,
     pub swing: Option<WhipSwing>,
     pub swing_cooldown: f32,
+    /// Hook he let go of last, until he lands.
+    pub left_hook: Option<usize>,
     pub health: i32,
     pub lives: i32,
     pub plasma_ammo: f32,
     pub mega_ammo: u32,
+    /// Special ammunition in the blaster and how many shots of it are left.
+    pub gadget: Option<(Gadget, u32)>,
+    pub gadget_cooldown: f32,
     pub invuln_timer: f32,
     pub hurt_timer: f32,
     pub anim_state: PlayerAnimState,
@@ -175,10 +227,13 @@ impl Player {
             whip_dir: AimDir::Right,
             swing: None,
             swing_cooldown: 0.0,
+            left_hook: None,
             health: START_HEALTH,
             lives: START_LIVES,
             plasma_ammo: PLASMA_REGEN_CAP as f32,
             mega_ammo: 3,
+            gadget: None,
+            gadget_cooldown: 0.0,
             invuln_timer: 0.0,
             hurt_timer: 0.0,
             anim_state: PlayerAnimState::Idle,
@@ -320,7 +375,7 @@ impl Player {
         self.helicopter_active = false;
         self.whip_timer = 0.0;
         let dir = if knockback_dir >= 0.0 { 1.0 } else { -1.0 };
-        self.vel = Vec2::new(dir * 165.0, -230.0);
+        self.vel = Vec2::new(dir * KNOCKBACK_X, KNOCKBACK_Y);
         self.on_ground = false;
         self.scale_x = 1.28;
         self.scale_y = 0.75;

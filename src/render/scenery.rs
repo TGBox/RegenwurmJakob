@@ -22,7 +22,7 @@ pub(super) fn skin_of(theme: StageTheme) -> Skin {
     }
 }
 
-fn frame_at(time: f32, fps: f32, count: u32) -> u32 {
+pub(super) fn frame_at(time: f32, fps: f32, count: u32) -> u32 {
     (time.max(0.0) * fps) as u32 % count
 }
 

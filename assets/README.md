@@ -24,6 +24,7 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `sfx_enemy_defeat.wav` / `.ogg` — Gegner besiegt
 - `sfx_player_hurt.wav` / `.ogg` — Jakob nimmt Schaden
 - `sfx_fall_apart.wav` / `.ogg` — Jakob verliert ein Leben (Kopf fliegt hoch, Kanne scheppert davon)
+- `sfx_chatter.wav` / `.ogg` — Klappergebiss wird losgeschickt
 - `sfx_sneeze.wav` / `.ogg` — Ziel der Schubkarren-Rallye: Der Schlund holt 0,85 Sekunden Luft und niest
 - `sfx_pickup.wav` / `.ogg` — Atom / Munition / Extraleben eingesammelt
 - `sfx_checkpoint.wav` / `.ogg` — Checkpoint aktiviert
@@ -40,6 +41,7 @@ Lege optionale `.wav`- oder `.ogg`-Dateien mit genau diesen Dateinamen in `asset
 - `sfx_splash.wav` / `.ogg` — Jakob fällt in Suppe, Schleim oder Lava
 - `sfx_flush.wav` / `.ogg` — Jakob wird durchs Rohr gespült (*Rohrbruch*)
 - `sfx_trumpet_blast.wav` / `.ogg` — Schalltrichter pustet los (*Ohrwurmhausen*)
+- `sfx_gust.wav` / `.ogg` — Pusteblume hebt eine Hälfte an (*Jakobs Garten*)
 - `sfx_sub_bump.wav` / `.ogg` — Bathysphere-U-Boot-Kollision (*Rohrbruch*)
 - `sfx_bungee_snap.wav` / `.ogg` — Bungee-Seil-Aufprall (*Schnodder-Duell*)
 - `sfx_peter_whipped.wav` / `.ogg` — Knödel weggeschleudert (*Gassi mit Knödel*)

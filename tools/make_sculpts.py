@@ -137,9 +137,17 @@ def body_poses():
     return fr
 
 
+def neck(zoom=5):
+    """Seamless piece of skin, bent along the neck by the game."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tool = compiled("jakob", tmp)
+        subprocess.run([str(tool), f"{tmp}/p", str(zoom)], input=pose((4, 18, 32, 0, 0)).encode(), check=True)
+        save("neck", palette([pixel(read(f"{tmp}/p000", 18 * zoom, 32 * zoom), 18, 32)], 14)[0])
+
+
 def jakob(zoom=5):
     hero = body_poses()
-    heads = [pose(HEAD, ang=a, mouth=m, look=(0.9, 0), leaf=0.5) for a in (0, -0.6, 0.55) for m in (0.3, 1.0)] + [pose(RING)]
+    heads = [pose(HEAD, ang=a, mouth=m, look=(0.9, 0), leaf=0.5) for a in (0, -0.6, 0.55) for m in (0.3, 1.0)]
     guns = [pose(GUN, aim=k * math.pi / 4) for k in range(-2, 3)]
     carts = [pose(BARROW, bob=k * math.pi / 2, mouth=0.9, look=(0.4, -0.4), leaf=k * 0.7) for k in range(4)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -147,7 +155,7 @@ def jakob(zoom=5):
         lines = "\n".join(hero + heads + guns + carts)
         subprocess.run([str(tool), f"{tmp}/p", str(zoom)], input=lines.encode(), check=True)
         cells, n = {}, 0
-        for name, kind, count in (("hero", BODY, len(hero)), ("hero_head", HEAD, 7), ("hero_spout", GUN, 5), ("hero_barrow", BARROW, 4)):
+        for name, kind, count in (("hero", BODY, len(hero)), ("hero_head", HEAD, 6), ("hero_spout", GUN, 5), ("hero_barrow", BARROW, 4)):
             w, h = kind[1:3]
             cells[name] = [pixel(read(f"{tmp}/p{n + i:03}", w * zoom, h * zoom), w, h) for i in range(count)]
             n += count
@@ -323,7 +331,7 @@ def decor(phases=8):
 GNOME, TUB, PULL, OUTHOUSE, SOCK, PANTS, FOAM, JELLY, MALLET, TONGUE = range(10)
 BEETLE, SHROOM, DEW, MOLE, WORM, SEGMENT, SPROUT, SPORES, POTATO, CLOD, WALL_EYE, ROCKET, SOUP = range(10, 23)
 COIL, BARREL, CHAIN, MINE, FANG, PLANK, BOARD, SCRAP, GUMS = range(23, 32)
-PEBBLE, THORN, HOLE, JUNK, BLOOM, BRAID, TRUMPET, SOUND, PAPER, PUDDLE, CABIN, WHEEL, DRAIN, TOILET, CABBAGE = range(32, 47)
+PEBBLE, THORN, HOLE, JUNK, BLOOM, BRAID, TRUMPET, SOUND, PAPER, PUDDLE, CABIN, WHEEL, DRAIN, TOILET, CABBAGE, DENTURES, LID, BOUNCER, BLOWER = range(32, 51)
 FRONT = math.tau / 4
 
 
@@ -338,6 +346,14 @@ def prop_views(views, width, height, colors, zoom=4):
 
 def turns(kind, variant, count, middle, yaw):
     return [(kind, variant, i / count * math.tau, middle, yaw) for i in range(count)]
+
+
+def recast(cell, ramp):
+    """Moves the shades of a picture to those of another metal, from dark to light."""
+    light = np.clip(cell[..., :3].astype(np.float32) @ (0.15, 0.5, 0.35) / 205, 0, 1) ** 0.85 * 4
+    for channel in range(3):
+        cell[..., channel] = np.interp(light, range(5), [shade[channel] for shade in ramp])
+    return cell
 
 
 def props():
@@ -360,6 +376,17 @@ def props():
     # 0-1 asleep, 2 breathing in, 3-5 blowing, 6 ring of sound, 7-8 notes
     sheet("trumpet", [*((TRUMPET, 0, t, 27, FRONT) for t in (0, 3)), (TRUMPET, 1, 0, 27, FRONT), *((TRUMPET, 2, t, 27, FRONT) for t in (0, 2, 4)),
                       *((SOUND, k, 0, 0, FRONT) for k in range(3))], 72, 72, 64)
+    # Golden gnome turning round: the usual one, its shades moved to gold
+    gold = (8, 6, 26), (14, 74, 150), (28, 150, 226), (90, 214, 255), (214, 250, 255)
+    save("gnome_gold", np.concatenate(
+        [recast(cell, gold) for cell in prop_views([(GNOME, 0, 0, 31, 1.1 + i / 8 * math.tau) for i in range(8)], 44, 72, 40, 5)], 1))
+    # Medals for fast times: lids of rust, tin and gold
+    rust = (14, 8, 24), (26, 44, 96), (44, 84, 160), (92, 142, 214), (176, 208, 244)
+    tin = (26, 18, 20), (92, 74, 66), (160, 142, 130), (220, 208, 198), (255, 252, 248)
+    face = prop_views([(LID, 0, 0, 0, 0.18)], 56, 56, 40, 5)[0]
+    save("lids", np.concatenate([recast(face.copy(), ramp) for ramp in (rust, tin, gold)], 1))
+    # Wind-up dentures biting; they look to the right
+    sheet("dentures", turns(DENTURES, 0, 6, 20, 2.2), 48, 48, 48, 5)
     sheet("mallet", [(MALLET, k, 0, 26, FRONT) for k in range(2)], 96, 64, 44)
     # 0 coil, 1 barrel of the seesaw, 2 two links of a chain, 3-10 mine that looks right, down, left, up, 11 fang
     sheet("traps", [(COIL, 0, 0, 0, FRONT), (BARREL, 0, 0, 0, 1.2), (CHAIN, 0, 0, 0, .9),
@@ -370,6 +397,10 @@ def props():
     # Garden: 0-5 beetle walking, 6-9 chewing, 10 asleep, 11-12 mushroom off/on, 13 dewdrop.
     sheet("garden_mobs", [*turns(BEETLE, 0, 6, 16, .55), *turns(BEETLE, 2, 4, 16, .55), (BEETLE, 1, 0, 16, .55),
                           (SHROOM, 0, 0, 16, FRONT), (SHROOM, 1, 0, 16, FRONT), (DEW, 0, 0, 0, FRONT)], 48, 36, 72)
+    # Trampoline mushroom at rest and under load
+    sheet("garden_bouncer", [(BOUNCER, k, 0, 16, FRONT - .2) for k in range(2)], 52, 40, 40, 5)
+    # 0-2 flower blowing upwards, 3 flying seed
+    sheet("garden_blower", [*((BLOWER, k, 0, 16, FRONT - .2) for k in range(3)), (BLOWER, 3, 0, 0, FRONT)], 52, 44, 48, 5)
     # 0-1 pebble of each channel, 2-4 thorns, 5 way out, 6-11 junk buried in the soil, 12-14 flowers
     sheet("garden_parts", [*((PEBBLE, k, 0, 20, FRONT) for k in range(2)), *((THORN, k, 0, 20, FRONT) for k in range(3)),
                            (HOLE, 0, 0, 0, 1.3), *((JUNK, k, 0, 0, 1.2) for k in range(6)), *((BLOOM, k, 0, 20, 1.2) for k in range(3))], 48, 48, 80)
@@ -386,4 +417,5 @@ def main():
     special()
     mobs()
     jakob()
+    neck()
     cycle("sepp", 8, 108)

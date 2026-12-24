@@ -10,10 +10,13 @@ pub mod constants;
 pub mod decor;
 pub mod effects;
 pub mod entities;
+pub mod gadgets;
 pub mod garden;
 pub mod ghost;
+pub mod gnomes;
 pub mod level;
 pub mod math;
+pub mod medals;
 mod menus;
 pub mod player;
 mod player_physics;
@@ -22,6 +25,7 @@ mod progression;
 pub mod save;
 pub mod snot_a_problem;
 pub mod terrain;
+pub mod tips;
 
 #[cfg(test)]
 mod tests;
@@ -39,23 +43,23 @@ use boss::{BossKind, BossPhase, BossStepSignal, ChuckBoss, CowOrbitFinale};
 use boss_talk::BossTalk;
 use camera::GameCamera;
 use constants::{
-    AIR_ACCEL, AIR_DECEL, APEX_GRAVITY_MULT, APEX_VEL_THRESHOLD, CORNER_CORRECTION_PX, COYOTE_TIME,
-    DROP_THROUGH_TIME, DUEL_SIGN_SECS, ENTRANCE_BACK_SECS, EXTRA_LIFE_SCORE_STEP, FALL_GRAVITY,
-    FIXED_DT, GROUND_ACCEL, GROUND_DECEL, HELI_MAX_FALL_SPEED, JUMP_BUFFER_TIME, JUMP_VELOCITY,
-    MAX_FALL_SPEED, MAX_FRAME_DT, MAX_SUPER_HEALTH, MEGA_COOLDOWN, MEGA_DAMAGE, MEGA_SPEED,
-    PLASMA_COOLDOWN, PLASMA_DAMAGE, PLASMA_MAX, PLASMA_REGEN_CAP, PLASMA_REGEN_PER_SEC,
-    PLASMA_SPEED, PLAYER_CROUCH_SPEED_MULT, PLAYER_HEIGHT, PLAYER_RUN_SPEED, PLAYER_WIDTH,
-    RETRO_4_3_WIDTH, RISE_GRAVITY, START_LIVES, TIRE_BOUNCE_VEL, TIRE_SUPER_BOUNCE_VEL,
-    UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY, VARIABLE_JUMP_CUT, VIRTUAL_WIDTH,
-    WHIP_BOSS_DAMAGE, WHIP_COOLDOWN, WHIP_DAMAGE, WHIP_DURATION, WHIP_SWING_COOLDOWN,
-    WHIP_SWING_DAMPING, WHIP_SWING_GRAVITY, WHIP_SWING_LATCH_RADIUS, WHIP_SWING_MIN_HOLD_TIME,
-    WHIP_SWING_PUMP,
+    AIR_ACCEL, AIR_DECEL, AIR_DRAG, APEX_GRAVITY_MULT, APEX_VEL_THRESHOLD, CORNER_CORRECTION_PX,
+    COYOTE_TIME, DROP_THROUGH_TIME, DUEL_SIGN_SECS, ENTRANCE_BACK_SECS, EXTRA_LIFE_SCORE_STEP,
+    FALL_GRAVITY, FIXED_DT, GROUND_ACCEL, GROUND_DECEL, HELI_BRAKE, HELI_MAX_FALL_SPEED,
+    JUMP_BUFFER_TIME, JUMP_HEIGHT, JUMP_VELOCITY, MAX_FALL_SPEED, MAX_FRAME_DT, MAX_SUPER_HEALTH,
+    MEGA_COOLDOWN, MEGA_DAMAGE, MEGA_SPEED, PLASMA_COOLDOWN, PLASMA_DAMAGE, PLASMA_MAX,
+    PLASMA_REGEN_CAP, PLASMA_REGEN_PER_SEC, PLASMA_SPEED, PLAYER_HEIGHT, PLAYER_RUN_SPEED,
+    PLAYER_WIDTH, RETRO_4_3_WIDTH, RISE_GRAVITY, START_LIVES, TIRE_BOUNCE_VEL,
+    TIRE_SUPER_BOUNCE_VEL, UI_CHECKPOINT_HIT, UI_COW_LAUNCHED, UI_GROOVY, VARIABLE_JUMP_CUT,
+    VIRTUAL_WIDTH, WHIP_BOSS_DAMAGE, WHIP_COOLDOWN, WHIP_DAMAGE, WHIP_DURATION,
+    WHIP_SWING_COOLDOWN, WHIP_SWING_KICK, WHIP_SWING_LATCH_RADIUS, WHIP_SWING_MIN_HOLD_TIME,
+    WHIP_SWING_MIN_LEN,
 };
 use effects::{EffectsState, ParticleKind};
 use entities::{EnemyKind, PeterPuppy, PickupKind, Projectile, ProjectileKind};
 use garden::GardenState;
 use ghost::{GhostRecorder, GhostTrack};
-use level::{LevelData, PlatformKind, StageId};
+use level::{LevelData, Platform, PlatformKind, StageId};
 use math::{approach, Rect, Vec2};
 use player::{Facing, Player, WhipSwing};
 use save::{CampaignProgress, SaveData};
@@ -84,6 +88,8 @@ pub enum GameScreen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameEvent {
     PlasmaFired,
+    DenturesWound,
+    SockThrown,
     MegaFired,
     WhipCrack,
     WhipLatch,
@@ -108,6 +114,8 @@ pub enum GameEvent {
     SporesPuffed,
     Splash,
     TrumpetBlast,
+    /// A blowing flower lifts one half of the worm.
+    WindGust,
     Flushed,
     RaceFinished,
     /// The gullet draws breath and sneezes.
@@ -516,10 +524,18 @@ impl GameState {
                         Some(PeterPuppy::new(peter_pos.x, peter_pos.y + 28.0, house_x));
                 }
                 self.level.add_upper_path();
+                self.level.hide_gadgets();
+                self.level.hide_gnomes(stage);
                 population::populate(&mut self.level, self.save_data.settings.difficulty);
                 self.hills = terrain::raise_hills(&mut self.level);
                 self.decor = decor::place_decor(&self.level, &self.hills);
-                self.boss = self.level.initial_boss.clone();
+                let difficulty = self.save_data.settings.difficulty;
+                let share = difficulty.boss_health_share();
+                let boss = &mut self.level.initial_boss;
+                boss.max_hp = (boss.max_hp as f32 * share) as i32;
+                boss.hp = boss.max_hp;
+                boss.pace = difficulty.enemy_pace();
+                self.boss = boss.clone();
                 self.cow_finale = CowOrbitFinale::new();
                 self.camera = GameCamera::new(self.player.center());
                 self.effects = EffectsState::new();
@@ -535,11 +551,13 @@ impl GameState {
             StageId::AndyAsteroids => {
                 self.player.lives = prev_lives;
                 self.andy_race = AndyAsteroidsState::new();
+                self.andy_race.pace = self.save_data.settings.difficulty.enemy_pace();
                 self.screen = GameScreen::AndyAsteroids;
             }
             StageId::SnotAProblem => {
                 self.player.lives = prev_lives;
                 self.snot_duel = SnotAProblemState::new();
+                self.snot_duel.pace = self.save_data.settings.difficulty.enemy_pace();
                 self.screen = GameScreen::SnotAProblem;
             }
             StageId::Garden => {
@@ -835,10 +853,43 @@ impl GameState {
             .boss_entrance
             .is_some_and(|left| left > ENTRANCE_BACK_SECS)
         {
-            (self.boss.center(), Facing::Left)
+            // Lifts the boss above the plate with its name.
+            let below = Vec2::new(0.0, 52.0);
+            (self.boss.center() + below, Facing::Left)
         } else {
-            (self.player.center(), self.player.facing)
+            let p = &self.player;
+            let jumping = !p.on_ground && !p.in_submarine && p.swing.is_none() && p.pipe.is_none();
+            // Springs and trumpets take him higher than his own legs, there the picture follows.
+            let center = p.center();
+            let to_come = p.vel.y.min(0.0).powi(2) / (2.0 * RISE_GRAVITY);
+            let lifted = self.camera.level_y - center.y + to_come > JUMP_HEIGHT + 8.0;
+            let room = jumping.then_some(if lifted { 20.0 } else { JUMP_HEIGHT + 8.0 });
+            let mut focus = self.camera.level_out(center, room);
+            if p.in_submarine {
+                // Dives in every direction, so it stays in the middle.
+                focus.y += 50.0;
+            }
+            let fighting = self.boss_arena_locked && self.boss.phase != BossPhase::Defeated;
+            if fighting {
+                // Keeps both in the picture and does not turn around with every step.
+                let to_boss = self.boss.center().x - focus.x;
+                let room = (self.camera.view_size.x * 0.5 - 118.0).max(0.0);
+                let shift = Vec2::new((to_boss * 0.5).clamp(-room, room), 0.0);
+                let facing = if to_boss < 0.0 {
+                    Facing::Left
+                } else {
+                    Facing::Right
+                };
+                (focus + shift, facing)
+            } else {
+                (focus, p.facing)
+            }
         };
+        let hook = self
+            .player
+            .swing
+            .map(|s| self.level.whip_hooks[s.hook_index].pos);
+        self.camera.rest_on(hook, dt);
         self.camera.update(focus, facing, world_bounds, dt);
 
         if self.run_death_scene(dt, input)

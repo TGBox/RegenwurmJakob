@@ -111,10 +111,14 @@ impl GameState {
 
         // Decrement timers & regenerate plasma up to 100.
         self.player.shoot_cooldown = (self.player.shoot_cooldown - dt).max(0.0);
+        self.player.gadget_cooldown = (self.player.gadget_cooldown - dt).max(0.0);
         self.player.mega_cooldown = (self.player.mega_cooldown - dt).max(0.0);
         self.player.whip_cooldown = (self.player.whip_cooldown - dt).max(0.0);
         self.player.swing_cooldown = (self.player.swing_cooldown - dt).max(0.0);
         self.player.drop_through_timer = (self.player.drop_through_timer - dt).max(0.0);
+        if self.player.on_ground {
+            self.player.left_hook = None;
+        }
         self.player.invuln_timer = (self.player.invuln_timer - dt).max(0.0);
         self.player.hurt_timer = (self.player.hurt_timer - dt).max(0.0);
         self.player.muzzle_flash_timer = (self.player.muzzle_flash_timer - dt).max(0.0);
@@ -137,14 +141,12 @@ impl GameState {
         self.player.aim_dir =
             Player::resolve_aim_dir(move_x, move_y, self.player.on_ground, self.player.facing);
 
-        // Update hook highlights when player is near an overhead WhipHook.
-        let p_center = self.player.center();
-        for hook in &mut self.level.whip_hooks {
-            let d = p_center.distance(hook.pos);
-            hook.active_highlight = if d <= WHIP_SWING_LATCH_RADIUS {
-                1.0 - (d / WHIP_SWING_LATCH_RADIUS) * 0.4
-            } else {
-                0.0
+        // Only the hook he would grab lights up, also while he is still falling towards it.
+        let next = self.hook_in_reach(false, WHIP_SWING_LATCH_RADIUS);
+        for (idx, hook) in self.level.whip_hooks.iter_mut().enumerate() {
+            hook.active_highlight = match next {
+                Some((i, dist)) if i == idx => 1.0 - dist / WHIP_SWING_LATCH_RADIUS * 0.4,
+                _ => 0.0,
             };
         }
 
@@ -158,7 +160,9 @@ impl GameState {
                 if swing.hold_timer >= WHIP_SWING_MIN_HOLD_TIME {
                     self.release_whip_swing(false);
                 }
-            } else if !has_target && self.player.swing_cooldown <= 0.0 && self.try_latch_whip_hook()
+            } else if !has_target
+                && self.player.swing_cooldown <= 0.0
+                && self.try_latch_whip_hook(false)
             {
                 self.events.push(GameEvent::WhipLatch);
             } else if self.player.whip_cooldown <= 0.0 {
@@ -177,7 +181,7 @@ impl GameState {
             && self.player.hurt_timer <= 0.0
             && !(self.player.whip_timer > 0.0 && self.player.whip_has_target)
             && (input.whip_held || self.player.whip_timer > 0.0)
-            && self.try_latch_whip_hook()
+            && self.try_latch_whip_hook(true)
         {
             self.events.push(GameEvent::WhipLatch);
         }
@@ -190,6 +194,7 @@ impl GameState {
         // Blaster & Mega Plasma firing (allowed while running, jumping, crouching, or swinging).
         if (input.shoot_held || input.shoot_pressed) && self.player.hurt_timer <= 0.0 {
             self.try_fire_plasma();
+            self.try_fire_gadget();
         }
         if input.mega_pressed && self.player.hurt_timer <= 0.0 {
             self.try_fire_mega_plasma();
@@ -209,8 +214,9 @@ impl GameState {
     }
 
     pub(super) fn update_submarine_physics(&mut self, dt: f32, move_x: i8, move_y: i8) {
+        let pace = self.save_data.settings.difficulty.enemy_pace();
         self.player.sub_wall_cooldown = (self.player.sub_wall_cooldown - dt).max(0.0);
-        self.player.sub_oxygen = (self.player.sub_oxygen - 6.5 * dt).max(0.0);
+        self.player.sub_oxygen = (self.player.sub_oxygen - 6.5 * pace * dt).max(0.0);
         if self.player.sub_oxygen <= 0.0 || self.player.sub_hull <= 0.0 {
             self.player.health = 0;
             return;
@@ -259,7 +265,7 @@ impl GameState {
 
         if impact > SUB_SAFE_SPEED && self.player.sub_wall_cooldown <= 0.0 {
             self.player.sub_wall_cooldown = 0.55;
-            self.player.sub_hull = (self.player.sub_hull - 18.0).max(0.0);
+            self.player.sub_hull = (self.player.sub_hull - 18.0 * pace).max(0.0);
             self.camera.add_trauma(0.32);
             self.events.push(GameEvent::SubBump);
             if self.player.sub_hull <= 0.0 {
@@ -286,31 +292,33 @@ impl GameState {
                 .is_some_and(|d| d.monster_timer <= 0.0 && area.intersects(d.bounds()))
     }
 
-    pub(super) fn try_latch_whip_hook(&mut self) -> bool {
-        let p_center = self.player.center();
-        let mut best: Option<(usize, f32)> = None;
-        for (idx, hook) in self.level.whip_hooks.iter().enumerate() {
-            let dist = p_center.distance(hook.pos);
-            if dist <= WHIP_SWING_LATCH_RADIUS && hook.pos.y <= p_center.y + 42.0 {
-                match best {
-                    None => best = Some((idx, dist)),
-                    Some((_, best_dist)) if dist < best_dist => best = Some((idx, dist)),
-                    _ => {}
-                }
-            }
-        }
+    /// The closest hook and its distance, but rather the next one than the one he has just let
+    /// go of. A button that is merely held (`onward`) never takes that one again before he lands.
+    /// `above` is how far he may be above it.
+    fn hook_in_reach(&self, onward: bool, above: f32) -> Option<(usize, f32)> {
+        let center = self.player.center();
+        let again = |i: usize| self.player.left_hook == Some(i);
+        let hooks = self.level.whip_hooks.iter().enumerate();
+        hooks
+            .filter(|(i, hook)| !(onward && again(*i)) && hook.pos.y <= center.y + above)
+            .map(|(i, hook)| (i, center.distance(hook.pos)))
+            .filter(|(_, dist)| *dist <= WHIP_SWING_LATCH_RADIUS)
+            .min_by(|a, b| again(a.0).cmp(&again(b.0)).then(a.1.total_cmp(&b.1)))
+    }
 
-        if let Some((hook_idx, dist)) = best {
+    pub(super) fn try_latch_whip_hook(&mut self, onward: bool) -> bool {
+        let p_center = self.player.center();
+        if let Some((hook_idx, dist)) = self.hook_in_reach(onward, 42.0) {
             let hook_pos = self.level.whip_hooks[hook_idx].pos;
-            let rope_len = dist.clamp(48.0, 126.0);
+            // The neck catches him exactly where he is, `reel_neck` brings it to a good length.
+            let rope_len = dist.max(12.0);
             let rel = p_center - hook_pos;
-            let angle = rel.x.atan2(rel.y).clamp(-1.35, 1.35);
-            let tangential_vel = self.player.vel.x * angle.cos() - self.player.vel.y * angle.sin();
-            let raw_angular = tangential_vel / rope_len;
-            let angular_vel = if raw_angular.abs() < 1.2 {
-                self.player.facing.sign() * 2.4
+            let angle = rel.x.atan2(rel.y);
+            let along = self.player.vel.x * angle.cos() - self.player.vel.y * angle.sin();
+            let angular_vel = if along.abs() < WHIP_SWING_KICK {
+                self.player.facing.sign() * WHIP_SWING_KICK / rope_len.max(WHIP_SWING_MIN_LEN)
             } else {
-                raw_angular.clamp(-6.0, 6.0)
+                along / rope_len
             };
             self.player.swing = Some(WhipSwing {
                 hook_index: hook_idx,
@@ -340,6 +348,7 @@ impl GameState {
                 vy.min(-120.0)
             };
             self.player.swing_cooldown = WHIP_SWING_COOLDOWN;
+            self.player.left_hook = Some(swing.hook_index);
             if with_jump_boost {
                 self.player.scale_x = 0.78;
                 self.player.scale_y = 1.25;
@@ -362,28 +371,22 @@ impl GameState {
         if let Some(mut swing) = self.player.swing {
             swing.hold_timer += dt;
             let hook_pos = self.level.whip_hooks[swing.hook_index].pos;
-            // Up/Down climbs up or lowers down the whip rope!
-            if move_y != 0 {
-                swing.rope_len = (swing.rope_len + (move_y as f32) * 85.0 * dt).clamp(38.0, 128.0);
-            }
-            let angular_acc = -(WHIP_SWING_GRAVITY / swing.rope_len) * swing.angle.sin()
-                + (move_x as f32) * WHIP_SWING_PUMP;
-            swing.angular_vel = (swing.angular_vel + angular_acc * dt) * WHIP_SWING_DAMPING;
-            swing.angular_vel = swing.angular_vel.clamp(-6.5, 6.5);
-            swing.angle = (swing.angle + swing.angular_vel * dt).clamp(-1.45, 1.45);
+            swing.reel_neck(move_y as f32, dt);
+            swing.step_pendulum(move_x as f32, dt);
 
-            let target_center = Vec2::new(
-                hook_pos.x + swing.rope_len * swing.angle.sin(),
-                hook_pos.y + swing.rope_len * swing.angle.cos(),
-            );
-            self.player.pos = Vec2::new(
-                target_center.x - PLAYER_WIDTH * 0.5,
-                target_center.y - PLAYER_HEIGHT * 0.5,
-            );
-            self.player.vel = Vec2::new(
-                swing.angular_vel * swing.rope_len * swing.angle.cos(),
-                -swing.angular_vel * swing.rope_len * swing.angle.sin(),
-            );
+            let (sin, cos) = swing.angle.sin_cos();
+            let center = hook_pos + Vec2::new(sin, cos) * swing.rope_len;
+            self.player.pos = center - Vec2::new(PLAYER_WIDTH, PLAYER_HEIGHT) * 0.5;
+            self.player.vel = Vec2::new(cos, -sin) * (swing.angular_vel * swing.rope_len);
+            // Pulls his neck in to clear an edge.
+            let body = self.player.hitbox();
+            let touches = |p: &Platform| p.kind == PlatformKind::Solid && body.intersects(p.rect);
+            if self.level.platforms.iter().any(touches) {
+                swing.shorten_neck(dt);
+            }
+            // The body hangs in line with the neck and its boots trail a little behind.
+            let hanging = -swing.angle + (swing.angular_vel * 0.09).clamp(-0.35, 0.35);
+            self.player.lean += (hanging - self.player.lean) * (1.0 - (-16.0 * dt).exp());
             self.player.swing = Some(swing);
         }
     }
@@ -396,7 +399,8 @@ impl GameState {
         input: &InputState,
     ) {
         // Crouching on ground & dropping through one-way platforms (Down + Jump).
-        self.player.crouching = self.player.on_ground && move_y > 0;
+        // Whoever runs keeps running and aims at the ground instead.
+        self.player.crouching = self.player.on_ground && move_y > 0 && move_x == 0;
         if self.player.on_ground && move_y > 0 && input.jump_pressed && self.standing_on_one_way() {
             self.player.drop_through_timer = DROP_THROUGH_TIME;
             self.player.on_ground = false;
@@ -451,15 +455,14 @@ impl GameState {
 
         // Horizontal accel/decel.
         if self.player.hurt_timer <= 0.0 {
-            let speed_mult = if self.player.crouching {
-                PLAYER_CROUCH_SPEED_MULT
-            } else if self.player.on_hamster {
-                1.45
-            } else {
-                1.0
-            };
+            let speed_mult = if self.player.on_hamster { 1.45 } else { 1.0 };
             let target_vx = (move_x as f32) * PLAYER_RUN_SPEED * speed_mult;
+            // Speed won on a hook carries on through the air as long as he steers along.
+            let flying = !self.player.on_ground
+                && self.player.vel.x * target_vx > 0.0
+                && self.player.vel.x.abs() > target_vx.abs();
             let accel = match (self.player.on_ground, move_x != 0) {
+                _ if flying => AIR_DRAG,
                 (true, true) => GROUND_ACCEL,
                 (true, false) => GROUND_DECEL,
                 (false, true) => AIR_ACCEL,
@@ -500,7 +503,13 @@ impl GameState {
         } else {
             MAX_FALL_SPEED
         };
-        self.player.vel.y = self.player.vel.y.min(max_fall);
+        // The rotor catches a fall within a moment instead of stopping it dead.
+        self.player.vel.y = if self.player.helicopter_active {
+            let caught = (self.player.vel.y - HELI_BRAKE * dt).max(max_fall);
+            self.player.vel.y.min(caught)
+        } else {
+            self.player.vel.y.min(max_fall)
+        };
 
         self.move_and_collide_player(dt);
     }
@@ -558,9 +567,27 @@ impl GameState {
         on_plat || on_moving
     }
 
+    /// True if an enemy blocks a sideways step of the untouchable Jakob.
+    fn enemy_in_the_way(&self, step: f32) -> bool {
+        if step == 0.0 || self.player.invuln_timer <= 0.0 || self.player.on_hamster {
+            return false;
+        }
+        let mut body = self.player.hitbox();
+        body.x += step;
+        self.level.enemies.iter().any(|enemy| {
+            let ahead = (enemy.center().x - body.center().x) * step > 0.0;
+            enemy.alive && ahead && body.intersects(enemy.bounds())
+        })
+    }
+
     pub(super) fn move_and_collide_player(&mut self, dt: f32) {
         let was_on_ground = self.player.on_ground;
         let prev_vy = self.player.vel.y;
+
+        // Whoever was just hit takes no damage, but still can't run through an enemy.
+        if self.enemy_in_the_way(self.player.vel.x * dt) {
+            self.player.vel.x = 0.0;
+        }
 
         // Horizontal movement + Solid wall resolution.
         self.player.pos.x += self.player.vel.x * dt;
@@ -660,7 +687,9 @@ impl GameState {
         } else {
             0.0
         };
-        self.player.lean = approach(self.player.lean, lean, 1.8 * dt);
+        // The further he leans, as after a swing, the quicker he straightens up.
+        let turn = (self.player.lean.abs() * 6.0).max(1.8);
+        self.player.lean = approach(self.player.lean, lean, turn * dt);
 
         if !was_on_ground && self.player.on_ground && prev_vy > 180.0 {
             self.player.scale_x = 1.24;

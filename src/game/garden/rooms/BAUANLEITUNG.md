@@ -13,6 +13,7 @@ map:
 ```
 
 `hint:` steht beliebig oft vor `map:`, als Spalte, Zeile, Text. `{T}` wird durch die Wurftaste ersetzt.
+`mole: 1.6` (freiwillig) macht den Maulwurf dieses Raums schneller, 1 ist das übliche Tempo.
 Spalten und Zeilen zählen ab 0, Fehlermeldungen im Spiel dagegen ab 1 (erste Kartenzeile = 1).
 
 | Zeichen | Bedeutung |
@@ -21,6 +22,10 @@ Spalten und Zeilen zählen ab 0, Fehlermeldungen im Spiel dagegen ab 1 (erste Ka
 | `#` | Erde |
 | `:` | lockere Erde, nur das Vorderteil gräbt sie weg |
 | `^` | Dornen, tödlich für Jakob, harmlos für das Hinterteil |
+| `=` | Kruste, trägt beide Hälften, bricht aber unter dem ganzen Jakob |
+| `~` | Wasser, tödlich für Jakob, das Hinterteil schwimmt darauf als Floß |
+| `p` | Hüpfpilz, zwei nebeneinander sehen am besten aus |
+| `w` | Pusteblume, zwei nebeneinander, ihr Wind hebt nur die Hälften |
 | `S` / `X` | Start / Ausgang (beide Pflicht) |
 | `c` | Leuchtpilz (Checkpoint) |
 | `o` | Tautropfen |
@@ -39,6 +44,15 @@ Spalten und Zeilen zählen ab 0, Fehlermeldungen im Spiel dagegen ab 1 (erste Ka
 | Wurf flach | 1,7 | landet bei 5,5, rutscht bis 6,4 |
 | Wurf steil | 6,5 | landet bei 6,9, rutscht bis 7,2 |
 
+- Der Hüpfpilz wirft den ganzen Jakob 5,7 Kacheln hoch, das Vorderteil 9 und das Hinterteil 8,5
+  (über dem Boden neben dem Pilz gemessen).
+- Der Wind der Pusteblume reicht 10 Kacheln hoch (ihre eigene mitgezählt) oder bis zur ersten
+  Decke. Das Vorderteil schwebt oben und kommt auf Stufen bis 9 Kacheln direkt neben der Blume.
+  Auf ihr fallen gelassen, wird das Hinterteil zum Aufzug, von oben reicht der Federsprung noch
+  6 Kacheln weiter. Steil in den Wind geworfen, fliegt es bis unter die Decke.
+- Ein Floß treibt leer 1,2 Kacheln pro Sekunde nach rechts, mit Jakob an Bord 3,6. Es passt unter
+  Blöcken hindurch, die eine Kachel über dem Wasser hängen, Jakob nicht.
+- Zerbrochene Kruste ist nach einem Tod wieder heil.
 - Stufen bis 3 Kacheln schafft jeder, 4 bis 6 nur mit dem Hinterteil als Feder.
 - Durch 1 Kachel hohe Gänge passt nur das Vorderteil.
 - Käfer riechen das Hinterteil bis 9 Kacheln weit auf gleicher Höhe und kauen 4 Sekunden
@@ -56,5 +70,4 @@ Spalten und Zeilen zählen ab 0, Fehlermeldungen im Spiel dagegen ab 1 (erste Ka
    oder ein eigener Bot-Test wie in `../tests.rs`.
    Testmeldungen zählen Räume ab 0: `room 7 needs no split` meint den achten Raum der Liste.
 
-Der letzte Raum der Liste ist das Finale. Einige Tests erwarten dort die Maulwurfjagd, neue
-Räume gehören deshalb davor.
+Neue Räume gehören ans Ende der Liste, sonst passen die gespeicherten Rekorde nicht mehr.

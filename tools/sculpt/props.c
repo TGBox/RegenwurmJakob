@@ -94,6 +94,37 @@ static S toilet(V p){V c=mixv(v(.94f,.95f,.98f),v(.62f,.60f,.44f),cl((noi(mul(p,
 // Rotten cabbage leaf that floats on the sludge, its surface at y=0. A: 1 scared because it goes down.
 static S cabbage(V p){float x=p.x*U_,z=p.z*U_,u=z/54,e=x*x/500+u*u;float h=-6+6*u*u*u*u+2.4f*sinf(z*.42f+x*.1f)*cl(e*1.4f-.3f,0,1)+2*cl(1-fabsf(x)/5,0,1);V c=mixv(v(.50f,.82f,.26f),v(.18f,.42f,.14f),noi(mul(p,3.2f)));c=mixv(c,v(.46f,.30f,.12f),cl((noi(add(mul(p,2.3f),v(3,1,7)))-.60f)*6,0,.9f));float vein=fminf(fabsf(x),fabsf(sinf((z+fabsf(x)*1.3f)*.21f))*5);c=mixv(v(.82f,.95f,.62f),c,cl(vein*.7f,0,1));
  S s=M(smax((sqrtf(e)-1)*22/U_*.5f,(fabsf(p.y*U_-h)-2.6f)/U_*.6f,.02f),c,1.2f);s=B(s,ell(p,P(4,-10,0),P(15,8,40)),mul(c,.62f),.9f,.05f);s=eye(s,p,P(17,-8,-9),6,v(1,A?.7f:0,0),v(.8f,.62f,.1f),c,A?.04f:.46f,.15f);s=eye(s,p,P(17,-8,9),5.2f,v(1,A?.7f:0,0),v(.8f,.62f,.1f),c,A?.04f:.52f,-.15f);if(A)s=cavity(s,ell(p,P(18,-15,0),P(6,3,4)),v(.10f,.03f,.05f));return s;}
-typedef S(*Fn)(V);static const Fn F[]={gnome,tub,pull,outhouse,sock,pants,foam,jelly,mallet,tongue,beetle,shroomlet,dew,mole,wormhead,segment,sprout,spores,potato,clod,walleye,rocket,soup,coil,barrel,links,mine,fang,plank,board,scrap,gums,pebble,thorn,hole,junk,bloom,braid,trumpet,sound,paper,puddle,cabin,wheel,drain,toilet,cabbage};
+// Wind-up dentures on shoes that hop over the ground and bite. T drives the jaws and the feet.
+static S dentures(V p){float o=.5f+.5f*cosf(T),up=16+10*o,lo=13-1.5f*o;V c=GUMC;
+ S s=M(smax(ell(p,P(-1,up,0),P(13,9,15)),(up-1-p.y*U_)/U_,.03f),c,2.4f);S l=M(smax(ell(p,P(-1,lo,0),P(12.4f,8,14)),(p.y*U_-lo-1)/U_,.03f),c,2.4f);s=U(s,l);s.d+=.012f*sinf(p.z*34)*(p.x>0);
+ for(int i=0;i<8;i++){float a=(i-3.5f)*.40f;V d=v(cosf(a),0,sinf(a));float w=i==3||i==4?2.7f:2.1f;s=U(s,M(bone(p,P(10.4f*d.x-1,up,12.4f*d.z),P(10.8f*d.x-1,up-5.4f-(i==3||i==4)*1.2f,12.4f*d.z),w/U_,w*.86f/U_),v(1.02f,.98f,.86f),2.2f));s=U(s,M(bone(p,P(10*d.x-1,lo,11.6f*d.z),P(10.4f*d.x-1,lo+4.6f,11.6f*d.z),2.f/U_,1.7f/U_),i==5?v(1.3f,.95f,.25f):v(.98f,.94f,.80f),2.2f));}
+ for(int i=-1;i<=1;i+=2){float f=i*sinf(T),h=2.6f*fmaxf(0,f);s=U(s,M(bone(p,P(0,lo-5,i*6),P(1,3+h,i*7),1.6f/U_,1.5f/U_),STEEL,1.8f));s=U(s,M(ell(p,P(4,2.4f+h,i*7.6f),P(7,3.2f,4.4f)),v(.16f,.42f,.86f),2.f));s=U(s,M(ell(p,P(4,.2f+h,i*7.6f),P(7.6f,1.4f,4.9f)),WHI,.8f));}
+ V k=P(-4,16,-18);s=U(s,M(bone(p,P(-3,16,-10),k,1.5f/U_,1.5f/U_),BRA,2.f));for(int i=-1;i<=1;i+=2){float a=T*.5f+(i>0?3.1416f:0);s=U(s,M(torus(p,add(k,P(3.6f*cosf(a),3.6f*sinf(a),0)),v(0,0,1),2.7f/U_,1.3f/U_),BRA,2.f));}
+ s=eye(s,p,P(5,up+8,5.4f),6.2f,v(1,-.05f,-.15f),v(.95f,.75f,.10f),c,.10f,.35f);return eye(s,p,P(5,up+7.4f,-5),5.2f,v(1,-.05f,-.15f),v(.95f,.75f,.10f),c,.16f,-.35f);}
+// Lid of a tin with a stamped face, the medal for fast times.
+static S lid(V p){V c=STEEL;float r=len(v(p.x,p.y,0))*U_;
+ float d=smax(r-24,fabsf(p.z*U_)-1.6f,1.2f)/U_;d-=.9f/U_*expf(-powf((r-19.5f)/1.1f,2));d-=.7f/U_*expf(-powf((r-16.4f)/.9f,2));
+ S s=M(d,c,2.2f);s=U(s,M(torus(p,P(0,0,0),v(0,0,1),24/U_,2.2f/U_),c,2.4f));
+ for(int i=-1;i<=1;i+=2){s=B(s,sph(p,P(i*6.6f,5.5f,1.5f),5.6f/U_),c,2.f,.02f);float h=sph(p,P(i*6.6f+1.2f,4.8f,6.2f),2.5f/U_);if(-h>s.d)s=M(-h,v(.05f,.05f,.06f),.2f);
+  s=B(s,bone(p,P(i*2.6f,9.8f+(i>0)*2.2f,4),P(i*11,12.2f-(i>0)*1.6f,3),1.5f/U_,1.1f/U_),c,2.f,.015f);}
+ float m=ell(p,P(0,-7.5f-.0f,3),P(12.5f,5.4f,5));if(-m>s.d)s=M(-m,v(.05f,.05f,.06f),.2f);
+ for(int i=-2;i<=2;i++)if(i!=1)s=U(s,M(smax(smax(fabsf(p.x*U_-i*4.4f)-1.8f,fabsf(p.y*U_+5.2f+.22f*i*i)-2.7f,.8f),fabsf(p.z*U_-1.2f)-1.4f,.8f)/U_,v(1.1f,1.1f,1.1f),1.4f));
+ return s;}
+// Trampoline mushroom: fat striped cushion with anxious eyes; A squashes it flat.
+static S bouncer(V p){float q=A?.62f:1.f;V st=v(.96f,.80f,.62f);S s=M(bone(p,P(0,0,0),P(0,8*q,0),8.4f/U_,7/U_),st,.5f);
+ float k=ell(p,P(0,11*q,0),P(21*(A?1.08f:1),12.5f*q,19));float cap=smax(k,-(p.y-(8.5f*q-2*len(v(p.x,0,p.z)))/U_),.05f)*.85f;float an=atan2f(p.z,p.x);
+ V c=mixv(v(1.15f,.22f,.16f),v(1.2f,.86f,.42f),cl(sinf(an*8)*5+.5f,0,1));S t=M(cap,c,2.2f);t.d+=.016f*sinf(an*8);s=U(s,t);
+ s=U(s,M(torus(p,P(0,9*q,0),v(0,1,0),18.6f*(A?1.08f:1)/U_,2.4f/U_),v(1.2f,.92f,.60f),1.6f));
+ s=two(s,p,P(14.5f,15*q,0),6.2f,4.4f,v(1,A?.8f:.35f,0),v(.2f,.55f,.2f),v(1.15f,.40f,.20f),A?.05f:.22f);return s;}
+// Flower that blows upwards with fat cheeks (A: 0-2 breath); A 3 is one of its flying seeds.
+static S blower(V p){if(A==3){S s=M(bone(p,P(0,-7,0),P(0,3,0),.7f/U_,.7f/U_),v(.62f,.44f,.24f),.4f);s=U(s,M(ell(p,P(0,-8,0),P(1.7f,3.2f,1.7f)),v(.46f,.28f,.14f),1.f));
+  for(int i=0;i<7;i++){float a=(i-3)*.42f;s=U(s,M(bone(p,P(0,3,0),P(sinf(a)*8.4f,3+cosf(a)*7.4f,(i%3-1)*2.f),.75f/U_,.55f/U_),v(1.2f,1.2f,1.25f),1.4f));}return s;}
+ float puff=A==1?1.22f:A==2?1.08f:1.f,b=A==1?1.5f:0;V g=v(.34f,.62f,.20f),c=v(1.1f,.58f,.84f);S s=M(bone(p,P(0,0,0),P(0,8,0),5.f/U_,4.f/U_),g,.5f);
+ for(int i=-1;i<=1;i+=2)s=U(s,M(ell(rotx(sub(p,P(4,3,i*11)),i*.35f),P(0,0,0),P(5,1.8f,8)),mul(g,.85f+.2f*sinf(p.z*60)),.8f));
+ for(int i=0;i<10;i++){float a=i*.628f+.31f;V d=P(cosf(a),0,sinf(a));S t=M(bone(p,add(P(0,10,0),mul(d,9)),add(P(0,17+b,0),mul(d,21)),3.4f/U_,4.6f/U_),mixv(v(1.25f,.50f,.10f),v(1.3f,.98f,.30f),cl((len(v(p.x,0,p.z))*U_-9)/12,0,1)),1.1f);s=U(s,t);}
+ S f=M(ell(p,P(0,17,0),P(12,12.5f,12.5f)),c,1.2f);for(int i=-1;i<=1;i+=2)f=B(f,sph(p,P(7,14.5f,i*8.6f),6.6f*puff/U_),mixv(c,v(1.3f,.34f,.46f),A==1?.6f:.3f),1.6f,.05f);
+ f=B(f,torus(p,P(0,30+b,0),v(0,1,0),4.8f/U_,2.8f/U_),v(1.25f,.26f,.32f),1.8f,.05f);float m=bone(p,P(0,25,0),P(0,39,0),3.6f/U_,4.8f/U_);if(-m>f.d)f=M(-m,v(.20f,.03f,.08f),.2f);
+ s=U(s,f);return two(s,p,P(10.2f,23.5f,0),5.6f,5.f,v(1.f,.55f,0),v(.16f,.42f,.85f),c,A==1?.42f:.12f);}
+typedef S(*Fn)(V);static const Fn F[]={gnome,tub,pull,outhouse,sock,pants,foam,jelly,mallet,tongue,beetle,shroomlet,dew,mole,wormhead,segment,sprout,spores,potato,clod,walleye,rocket,soup,coil,barrel,links,mine,fang,plank,board,scrap,gums,pebble,thorn,hole,junk,bloom,braid,trumpet,sound,paper,puddle,cabin,wheel,drain,toilet,cabbage,dentures,lid,bouncer,blower};
 S scene(V p){S s=F[KIND](p);if(KIND!=9&&(KIND<2||KIND==3||KIND==6||KIND==7||KIND==10||KIND==11))s.d=smax(s.d,-p.y-1/U_,.01f);s.d*=.8f;return s;}
 int main(int c,char**a){int W,H,n=0;float cy,yaw,z=atof(a[2]);while(scanf("%d %d %f %d %d %f %f",&KIND,&A,&T,&W,&H,&cy,&yaw)==7){char out[600];snprintf(out,600,"%s%03d",a[1],n++);render(out,W*z,H*z,0,cy/U_,U_*z,yaw,KIND==9?0:.08f);}return 0;}

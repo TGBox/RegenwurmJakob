@@ -468,6 +468,16 @@ def garden():
     rgb = ramp(np.clip(light(lumps * 1.5 + noise(64, 64, (16, 16), 4) * 4, True, 1.0) * 1.05, 0, 1), soil[1:] + [col(246, 212, 150)])
     save("garden_loose", reduce(rgb, 24))
 
+    # Dry crust: big pale flakes with deep cracks that hold nothing but a small worm.
+    near, second, idx = cells(64, 64, 9, 21)
+    crack = second - near
+    tilt = np.random.default_rng(8).random(200)[idx]
+    flakes = np.clip(crack * 1.3, 0, 5) + tilt * 5 + noise(64, 64, (12, 12), 9) * 3
+    crust = [col(30, 18, 30), col(92, 62, 74), col(158, 120, 118), col(214, 182, 164), col(252, 238, 212)]
+    rgb = ramp(np.clip(light(flakes, True, 1.0) * 1.1, 0, 1), crust)
+    rgb[crack < 1.6] *= 0.22
+    save("garden_crust", reduce(rgb, 24))
+
     # Crumbling rims that hang over the straight edges of the tiles: one strip for walls (cut into
     # eight pieces of 16 pixels), one for ceilings. The outer side is on the left, or below.
     def rim(length, seed):
@@ -559,41 +569,45 @@ LIQUIDS = {
 }
 
 
-def pools():
-    """Eight frames of every liquid: churning currents, waves on row 16 and bubbles that swell and burst."""
+def liquid(stops):
+    """Eight frames of a liquid: churning currents, waves on row 16 and bubbles that swell and burst."""
     w, h, phases, fine = 128, 96, 8, 3
     yy, xx = np.mgrid[0:h * fine, 0:w * fine].astype(np.float32) / fine
     currents = noise(w * fine, h * fine, (3, 7), 61, 2)
-    sheet = []
-    for name, stops in LIQUIDS.items():
-        for i in range(phases):
-            t = i / phases
-            line = 16 + 2.2 * np.sin(xx / w * TAU * 2 + t * TAU) + 1.3 * np.sin(xx / w * TAU * 3 - t * TAU + 1)
-            depth = yy - line
-            churn = 0.5 + 0.5 * np.sin(TAU * (currents * 2.6 + t))
-            height = churn ** 2 * 8 + 9 * np.sqrt(np.clip(depth, 0, 7) / 7)
-            heat = 0.26 * churn ** 3 + 0.55 * np.exp(-np.clip(depth, 0, 99) / 7) + 0.10
-            solid = depth > 0
-            for k, (x, size) in enumerate(((18, 6), (52, 4), (79, 7), (110, 5))):
-                life = (t + k * 0.29) % 1
-                r = size * min(1, life / 0.7)
-                if life < 0.8:  # a dome that pushes out of the surface
-                    d = np.hypot(xx - x, (yy - 17) * 1.1) / max(r, 0.5)
-                    dome = d < 1
-                    height = np.where(dome, 20 + 1.6 * r * np.sqrt(np.clip(1 - d ** 2, 0, 1)), height)
-                    heat = np.where(dome, 0.42 + 0.25 * d ** 4, heat)
-                    solid |= dome
-                else:  # drops of the burst bubble
-                    q = (life - 0.8) * 5
-                    for side in (-1, -.3, .4, 1):
-                        drop = np.hypot(xx - x - side * 11 * q, yy - 14 + (1.5 - abs(side)) * 14 * q - 13 * q * q) < 1.7
-                        heat, solid = np.where(drop, 0.75, heat), solid | drop
-            rgb = ramp(np.clip(heat + 0.62 * (light(height * fine, False, 0.9) - 0.42), 0, 1), stops)
-            rgb *= 1 - 0.7 * np.clip((depth - 18) / 56, 0, 1)[..., None]
-            small = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA)
-            sheet.append((small[..., ::-1] * 255, cv2.resize(solid.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA) > 0.5))
-    rows = [palette(sheet[k:k + phases], 28) for k in range(0, len(sheet), phases)]
-    save("pools", np.concatenate([cell for row in rows for cell in row], 1))
+    cells = []
+    for i in range(phases):
+        t = i / phases
+        line = 16 + 2.2 * np.sin(xx / w * TAU * 2 + t * TAU) + 1.3 * np.sin(xx / w * TAU * 3 - t * TAU + 1)
+        depth = yy - line
+        churn = 0.5 + 0.5 * np.sin(TAU * (currents * 2.6 + t))
+        height = churn ** 2 * 8 + 9 * np.sqrt(np.clip(depth, 0, 7) / 7)
+        heat = 0.26 * churn ** 3 + 0.55 * np.exp(-np.clip(depth, 0, 99) / 7) + 0.10
+        solid = depth > 0
+        for k, (x, size) in enumerate(((18, 6), (52, 4), (79, 7), (110, 5))):
+            life = (t + k * 0.29) % 1
+            r = size * min(1, life / 0.7)
+            if life < 0.8:  # a dome that pushes out of the surface
+                d = np.hypot(xx - x, (yy - 17) * 1.1) / max(r, 0.5)
+                dome = d < 1
+                height = np.where(dome, 20 + 1.6 * r * np.sqrt(np.clip(1 - d ** 2, 0, 1)), height)
+                heat = np.where(dome, 0.42 + 0.25 * d ** 4, heat)
+                solid |= dome
+            else:  # drops of the burst bubble
+                q = (life - 0.8) * 5
+                for side in (-1, -.3, .4, 1):
+                    drop = np.hypot(xx - x - side * 11 * q, yy - 14 + (1.5 - abs(side)) * 14 * q - 13 * q * q) < 1.7
+                    heat, solid = np.where(drop, 0.75, heat), solid | drop
+        rgb = ramp(np.clip(heat + 0.62 * (light(height * fine, False, 0.9) - 0.42), 0, 1), stops)
+        rgb *= 1 - 0.7 * np.clip((depth - 18) / 56, 0, 1)[..., None]
+        small = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA)
+        cells.append((small[..., ::-1] * 255, cv2.resize(solid.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA) > 0.5))
+    return np.concatenate(palette(cells, 28), 1)
+
+
+def pools():
+    save("pools", np.concatenate([liquid(stops) for stops in LIQUIDS.values()], 1))
+    water = [col(10, 22, 44), col(20, 58, 92), col(36, 112, 146), col(104, 194, 204), col(226, 252, 246)]
+    save("garden_water", liquid(water))
 
 
 def gullet():

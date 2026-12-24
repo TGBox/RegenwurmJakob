@@ -1,15 +1,21 @@
 //! World actors: enemies, pickups, set pieces, escort and boss updates.
 
-/// How long a hit woodlouse stays curled up (and invulnerable) before uncurling.
-const WOODLOUSE_CURL_TIME: f32 = 1.4;
-
 use super::boss::BossAction;
 use super::constants::{
     DUMPLING_GRAVITY, DUMPLING_HYDRANT_HOP, DUMPLING_KICK_X, DUMPLING_KICK_Y, ENTRANCE_ROAR_SECS,
-    ENTRANCE_SECS, HOMECOMING_SECS, HOMECOMING_SPLASH,
+    ENTRANCE_SECS, HOMECOMING_SECS, HOMECOMING_SPLASH, TOUCH_DAMAGE,
 };
-use super::entities::{Enemy, TrumpetState, SHOT_WINDUP};
+use super::entities::{Enemy, TrumpetState, POUNCE_PAUSE, SHOT_WINDUP};
+use super::save::Difficulty;
 use super::*;
+
+/// How long a hit woodlouse stays curled up (and invulnerable) before uncurling.
+const WOODLOUSE_CURL_TIME: f32 = 1.4;
+/// Height of a pounce and the distance from which enemies try it.
+const POUNCE_HEIGHT: f32 = 66.0;
+const POUNCE_REACH: f32 = 130.0;
+/// Chasers keep this distance from a Jakob who was just hit.
+const RESPECT_DISTANCE: f32 = 46.0;
 
 impl GameState {
     pub(super) fn update_cow_catapult(&mut self, dt: f32) {
@@ -68,6 +74,7 @@ impl GameState {
             }
         }
 
+        let mut gnome = None;
         for pickup in &mut self.level.pickups {
             pickup.bob_phase += dt * 3.5;
             if pickup.collected || !p_box.intersects(pickup.bounds()) {
@@ -104,6 +111,22 @@ impl GameState {
                     self.effects
                         .spawn_floating_text(pickup.pos, "+5 MEGA", [255, 180, 60], 0.9);
                 }
+                PickupKind::Gnome(index) => gnome = Some((index, pickup.pos)),
+                PickupKind::Gadget(gadget) => {
+                    // More of the same adds up, anything else is swapped.
+                    let left = match self.player.gadget {
+                        Some((owned, left)) if owned == gadget => left,
+                        _ => 0,
+                    };
+                    self.player.gadget = Some((gadget, (left + gadget.supply()).min(99)));
+                    self.score += 200;
+                    self.effects.spawn_floating_text(
+                        pickup.pos,
+                        format!("{}!", gadget.name()),
+                        [255, 150, 190],
+                        1.2,
+                    );
+                }
                 PickupKind::ExtraLife => {
                     self.player.lives += 1;
                     self.score += 1000;
@@ -122,12 +145,20 @@ impl GameState {
             );
             self.events.push(GameEvent::PickupCollected);
         }
+        if let Some((index, pos)) = gnome {
+            self.collect_gnome(index, pos);
+        }
     }
 
     pub(super) fn update_enemies(&mut self, dt: f32) {
         let player_center = self.player.center();
         let player_box = self.player.hitbox();
         let on_hamster = self.player.on_hamster;
+        let airborne = !self.player.on_ground;
+        let untouchable = self.player.invuln_timer > 0.0;
+        let difficulty = self.save_data.settings.difficulty;
+        let pace = difficulty.enemy_pace();
+        let pounces = difficulty != Difficulty::Easy;
         let mut contact_damage_dir = None;
         let mut new_projectiles: Vec<Projectile> = Vec::new();
         let mut shot_sounds = Vec::new();
@@ -146,15 +177,31 @@ impl GameState {
                 enemy.flash_timer = (enemy.flash_timer - dt).max(0.0);
             }
             enemy.state_timer += dt;
+            let had_crouched = enemy.pounce().is_some_and(|t| t < 0.0);
             enemy.attack_cooldown = (enemy.attack_cooldown - dt).max(0.0);
             let distance = enemy.center().distance(player_center);
+            let crouches = enemy.pounce().is_some_and(|t| t < 0.0);
+            if had_crouched && !crouches {
+                let feet = Vec2::new(enemy.center().x, enemy.bounds().bottom());
+                self.effects.spawn_burst(
+                    feet,
+                    8,
+                    ParticleKind::Dust,
+                    [214, 200, 176],
+                    (40.0, 120.0),
+                    0.35,
+                    160.0,
+                );
+            }
+            let waits = crouches || (untouchable && distance < RESPECT_DISTANCE);
+            let chase = if waits { 0.0 } else { pace };
             let mut fires = false;
             if let Some((range, pause)) = enemy.shot_timing() {
                 if distance >= range {
                     // Whoever comes into range first sees the shooter wind up.
                     enemy.attack_cooldown = enemy.attack_cooldown.max(SHOT_WINDUP);
                 } else if enemy.attack_cooldown <= 0.0 {
-                    enemy.attack_cooldown = pause;
+                    enemy.attack_cooldown = pause / pace;
                     fires = true;
                 }
             }
@@ -172,7 +219,7 @@ impl GameState {
                     if enemy.aggro {
                         let target = Vec2::new(player_center.x, player_center.y - 18.0);
                         let dir = (target - enemy.center()).normalized_or_zero();
-                        enemy.vel = dir * swoop_speed;
+                        enemy.vel = dir * swoop_speed * pace;
                         enemy.pos += enemy.vel * dt;
                         enemy.facing = if enemy.vel.x >= 0.0 {
                             Facing::Right
@@ -211,7 +258,7 @@ impl GameState {
                         } else {
                             -1.0
                         };
-                        enemy.vel.x = chase_dir * 155.0;
+                        enemy.vel.x = chase_dir * 155.0 * chase;
                     } else if enemy.pos.x <= enemy.patrol_min_x {
                         enemy.vel.x = 65.0;
                     } else if enemy.pos.x >= enemy.patrol_max_x {
@@ -274,7 +321,7 @@ impl GameState {
                 EnemyKind::TubeFish => {
                     if distance < 210.0 {
                         let dir = (player_center - enemy.center()).normalized_or_zero();
-                        enemy.vel = dir * 130.0;
+                        enemy.vel = dir * 130.0 * chase;
                         enemy.pos += enemy.vel * dt;
                     } else {
                         if enemy.pos.x <= enemy.patrol_min_x {
@@ -301,7 +348,7 @@ impl GameState {
                         } else {
                             -1.0
                         };
-                        enemy.vel.x = chase_dir * 125.0;
+                        enemy.vel.x = chase_dir * 125.0 * chase;
                     } else if enemy.pos.x <= enemy.patrol_min_x {
                         enemy.vel.x = 68.0;
                     } else if enemy.pos.x >= enemy.patrol_max_x {
@@ -407,7 +454,7 @@ impl GameState {
                 EnemyKind::HiveWasp => {
                     if distance < 240.0 {
                         let dir = (player_center - enemy.center()).normalized_or_zero();
-                        enemy.vel = dir * 175.0;
+                        enemy.vel = dir * 175.0 * chase;
                         enemy.pos += enemy.vel * dt;
                     } else {
                         if enemy.pos.x <= enemy.patrol_min_x {
@@ -426,6 +473,19 @@ impl GameState {
                 }
             }
 
+            let across = (enemy.center().x - player_center.x).abs();
+            let above = (0.0..POUNCE_REACH).contains(&(enemy.center().y - player_center.y));
+            if pounces
+                && enemy.pounces()
+                && airborne
+                && above
+                && !untouchable
+                && across < POUNCE_REACH
+                && enemy.attack_cooldown <= 0.0
+            {
+                enemy.attack_cooldown = POUNCE_PAUSE;
+            }
+
             if terrain::walks_on_hills(enemy.kind) {
                 let ground_y = enemy.home_pos.y + enemy.size.y;
                 let lift = terrain::lift_at(&self.hills, enemy.center().x, ground_y);
@@ -435,7 +495,10 @@ impl GameState {
                 } else {
                     enemy.home_pos.y
                 };
-                enemy.pos.y = level_y - lift;
+                let height = enemy.pounce().map_or(0.0, |t| {
+                    (t.max(0.0) * std::f32::consts::PI).sin() * POUNCE_HEIGHT
+                });
+                enemy.pos.y = level_y - lift - height;
             }
 
             if player_box.intersects(enemy.bounds()) {
@@ -476,7 +539,7 @@ impl GameState {
         }
 
         if let Some(dir) = contact_damage_dir {
-            self.damage_player(15, dir);
+            self.damage_player(TOUCH_DAMAGE, dir);
         }
     }
 

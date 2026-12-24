@@ -1,12 +1,15 @@
 //! World entities: projectiles, enemies, pickups, tire stacks, whip hooks, compactors,
 //! moving crane platforms, checkpoints, and the iconic Cow & Fridge catapult.
 
+use super::gadgets::Gadget;
 use super::math::{Rect, Vec2};
 use super::player::Facing;
 
 const MOLD_SPORE_TRIGGER_RANGE: f32 = 120.0;
 /// Shooters visibly wind up for this long before every shot (seconds).
 pub const SHOT_WINDUP: f32 = 0.3;
+/// Time between two pounces.
+pub const POUNCE_PAUSE: f32 = 2.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectileKind {
@@ -22,6 +25,9 @@ pub enum ProjectileKind {
     Spore,
     /// Sprouting potato eye hurled by the tuber king.
     Sprout,
+    /// Wind-up dentures and the sock that comes back, see `gadgets`.
+    Dentures,
+    Sock,
     /// Punched-out disc of paper that rains down.
     Paper,
     /// Soup on its way; turns into a `Puddle` where it hits the ground.
@@ -157,6 +163,19 @@ impl Enemy {
         }
     }
 
+    /// Whether it jumps at a Jakob who tries to leap over it.
+    pub fn pounces(&self) -> bool {
+        matches!(self.kind, EnemyKind::GuardDog | EnemyKind::LabMutant)
+    }
+
+    /// Progress of a pounce: below zero while it crouches, then `0.0..1.0` in the air.
+    pub fn pounce(&self) -> Option<f32> {
+        const WINDUP: f32 = 0.17;
+        const FLIGHT: f32 = 0.55;
+        let since = POUNCE_PAUSE - self.attack_cooldown - WINDUP;
+        (self.pounces() && (-WINDUP..FLIGHT).contains(&since)).then_some(since / FLIGHT)
+    }
+
     /// Where shots and head attacks hit: the visible figure, larger than the touching body.
     pub fn hurtbox(&self) -> Rect {
         let b = self.bounds();
@@ -218,6 +237,9 @@ pub enum PickupKind {
     PlasmaCell,
     MegaPlasmaPack,
     ExtraLife,
+    Gadget(Gadget),
+    /// Golden gnome, one of three in its level.
+    Gnome(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]

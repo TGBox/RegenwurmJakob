@@ -530,7 +530,7 @@ pub(super) fn draw_snot_a_problem(
         let from = vec2(jx, duel.jim_y - 8.0);
         let to = vec2(jx + dir * 72.0, duel.jim_y - 6.0);
         draw_neck(assets, from, to, 0.0);
-        draw_flying_head(assets, to, vec2(dir, 0.0), true);
+        draw_flying_head(assets, to, vec2(dir, 0.0), true, 1.0);
     }
 
     if duel.meal.is_none() {
@@ -599,7 +599,7 @@ fn draw_leftovers(assets: &AssetManager, mouth: Vec2, meal: &Meal) {
         if meal.is_jakob {
             // The head tastes of nothing.
             let at = mouth + vec2(-330.0 * burp, (420.0 * burp - 520.0) * burp);
-            draw_flying_head(assets, at, Vec2::from_angle(burp * 11.0), true);
+            draw_flying_head(assets, at, Vec2::from_angle(burp * 11.0), true, 1.0);
         }
     }
     let (word, age) = if meal.age < Meal::BURP_AT {

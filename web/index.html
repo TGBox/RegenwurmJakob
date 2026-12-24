@@ -175,13 +175,15 @@
                             let mask = 1; // connected
                             const ax = active.axes[0] || 0;
                             const ay = active.axes[1] || 0;
-                            const dead = 0.25;
+                            // Same sectors as `stick_directions` in src/gamepad.rs.
+                            const sideways = Math.abs(ax) > 0.35 && Math.abs(ax) > 0.6 * Math.abs(ay);
+                            const upright = Math.abs(ay) > 0.4;
                             const btn = (idx) => !!(active.buttons[idx] && active.buttons[idx].pressed);
 
-                            if (btn(14) || ax < -dead) mask |= 1 << 1; // left
-                            if (btn(15) || ax > dead) mask |= 1 << 2;  // right
-                            if (btn(12) || ay < -dead) mask |= 1 << 3; // up
-                            if (btn(13) || ay > dead) mask |= 1 << 4;  // down
+                            if (btn(14) || (sideways && ax < 0)) mask |= 1 << 1; // left
+                            if (btn(15) || (sideways && ax > 0)) mask |= 1 << 2;  // right
+                            if (btn(12) || (upright && ay < 0)) mask |= 1 << 3; // up
+                            if (btn(13) || (upright && ay > 0)) mask |= 1 << 4;  // down
                             if (btn(0)) mask |= 1 << 5;                // jump (South)
                             if (btn(2) || btn(7)) mask |= 1 << 6;      // shoot (West / RT)
                             if (btn(3) || btn(5)) mask |= 1 << 7;      // mega (North / RB)

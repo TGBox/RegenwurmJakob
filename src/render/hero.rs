@@ -2,14 +2,17 @@
 
 use super::*;
 use crate::assets::sheets::{Pose, Sheet};
-use crate::game::constants::{DEATH_SECS, VIRTUAL_HEIGHT, WHIP_DURATION, WHIP_REACH};
+use crate::game::constants::{
+    DEATH_SECS, PLAYER_HEIGHT, VIRTUAL_HEIGHT, WHIP_DURATION, WHIP_REACH,
+};
 use crate::game::player::Player;
 
 /// Point of the sheet frame that stands on the ground below Jakob's center.
 pub(super) const FEET_ANCHOR: Vec2 = Vec2::new(39.4, 93.5);
 /// Frame of the head sheet with one ring of the neck.
-const NECK_RING: u32 = 6;
 const HEAD_ANCHOR: Vec2 = Vec2::new(24.0, 30.0);
+/// Size of the head that golden gnomes unlock.
+const BIG_HEAD: f32 = 2.0;
 
 fn cycle(time: f32, fps: f32, first: u32, count: u32) -> u32 {
     first + (time * fps) as u32 % count
@@ -100,32 +103,52 @@ pub(super) fn dizzy_frame(time: f32) -> u32 {
     cycle(time, 8.0, 36, 4)
 }
 
-/// Neck as a chain of rings with a wave that calms down when fully stretched.
+/// Neck as one bent strip of skin with a wave that calms down when fully stretched.
 pub(super) fn draw_neck(assets: &AssetManager, from: Vec2, to: Vec2, wobble: f32) {
+    const WIDTH: f32 = 18.0;
+    /// Length of the picture; every piece shows a quarter of it.
+    const PICTURE: f32 = 32.0;
+    const PIECE: f32 = 8.0;
+    let Some(texture) = assets.sheets.texture(Sheet::Neck) else {
+        return;
+    };
     let delta = to - from;
     let len = delta.length().max(1.0);
-    let side = vec2(-delta.y, delta.x) / len;
-    let count = (len / 5.0).ceil().max(2.0) as i32;
-    let ring = |i: i32| {
-        let t = i as f32 / count as f32;
+    let along = delta / len;
+    let side = along.perp();
+    let bend = |d: f32| {
+        let t = d / len;
         let wave = (t * 9.0).sin() * (t * std::f32::consts::PI).sin() * wobble;
-        from + delta * t + side * wave
+        from + along * d + side * wave
     };
-    for i in 0..=count {
-        // Every ring lies across the direction the neck takes at that point.
-        let along = ring((i + 1).min(count)) - ring((i - 1).max(0));
-        let pose = Pose {
-            rotation: along.y.atan2(along.x) + std::f32::consts::FRAC_PI_2,
-            ..Default::default()
-        };
-        assets
-            .sheets
-            .draw(Sheet::HeroHead, NECK_RING, ring(i), vec2(26.0, 26.0), pose);
+    // Left and right edge, across the direction the neck takes there.
+    let edges = |d: f32| {
+        let dir = (bend(d + 2.0) - bend(d - 2.0)).normalize_or_zero();
+        let half = dir.perp() * WIDTH * 0.5;
+        (bend(d) - half, bend(d) + half)
+    };
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for i in 0..(len / PIECE).ceil() as u16 {
+        let near = f32::from(i) * PIECE;
+        let far = (near + PIECE).min(len);
+        let v = f32::from(i % 4) * PIECE / PICTURE;
+        let v2 = v + (far - near) / PICTURE;
+        let ((a, b), (c, d)) = (edges(near), edges(far));
+        for (at, u, v) in [(a, 0.0, v), (b, 1.0, v), (d, 1.0, v2), (c, 0.0, v2)] {
+            vertices.push(Vertex::new(at.x, at.y, 0.0, u, v, WHITE));
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|k| i * 4 + k));
     }
+    draw_mesh(&Mesh {
+        vertices,
+        indices,
+        texture: Some(texture.clone()),
+    });
 }
 
 /// Head turned toward a direction; flipping keeps the acorn cap on top.
-pub(super) fn draw_flying_head(assets: &AssetManager, at: Vec2, dir: Vec2, open: bool) {
+pub(super) fn draw_flying_head(assets: &AssetManager, at: Vec2, dir: Vec2, open: bool, size: f32) {
     let flip = dir.x < -0.01;
     let angle = if flip {
         -dir.y.atan2(-dir.x)
@@ -135,11 +158,42 @@ pub(super) fn draw_flying_head(assets: &AssetManager, at: Vec2, dir: Vec2, open:
     let pose = Pose {
         flip,
         rotation: angle,
+        scale: (size, size),
         ..Default::default()
     };
     assets
         .sheets
         .draw(Sheet::HeroHead, open as u32, at, HEAD_ANCHOR, pose);
+}
+
+/// Stars that fly around the ramming head and a puff of dust behind it.
+fn draw_impact(assets: &AssetManager, at: Vec2, dir: Vec2, time: f32) {
+    const CLOUD: u32 = 27;
+    const STAR: u32 = 24;
+    let middle = vec2(24.0, 24.0);
+    let puff = Pose {
+        scale: (0.9, 0.9),
+        rotation: time * 9.0,
+        tint: Color::new(1.0, 1.0, 1.0, 0.7),
+        ..Default::default()
+    };
+    let behind = at - dir * 20.0;
+    assets
+        .sheets
+        .draw(Sheet::Effects, CLOUD, behind, middle, puff);
+    for i in 0..4 {
+        let angle = time * 16.0 + i as f32 * std::f32::consts::FRAC_PI_2;
+        let star = Pose {
+            scale: (0.34, 0.34),
+            rotation: angle,
+            tint: Color::from_rgba(255, 226, 90, 255),
+            ..Default::default()
+        };
+        let place = at + dir * 6.0 + Vec2::from_angle(angle) * 21.0;
+        assets
+            .sheets
+            .draw(Sheet::Effects, STAR, place, middle, star);
+    }
 }
 
 /// Shoulder of the gun arm.
@@ -149,7 +203,17 @@ fn shoulder(p: &Player, feet: Vec2) -> Vec2 {
     feet + Vec2::from_angle(p.lean).rotate(offset)
 }
 
+/// Boots of the leaning body: on the ground it tilts around them, in the air around its middle.
+fn boots(p: &Player, feet: Vec2) -> Vec2 {
+    if p.on_ground {
+        return feet;
+    }
+    let below = vec2(0.0, PLAYER_HEIGHT * 0.5);
+    feet - below + Vec2::from_angle(p.lean).rotate(below)
+}
+
 pub(super) fn gun_tip(p: &Player, feet: Vec2) -> Vec2 {
+    let feet = boots(p, feet);
     let v = p.aim_dir.vector();
     shoulder(p, feet) + vec2(v.x * 34.0, v.y * 34.0 + 4.0 + 5.0 * v.x.abs())
 }
@@ -246,6 +310,7 @@ pub(super) fn draw_hero(state: &GameState, assets: &AssetManager, feet: Vec2) {
         );
         return;
     }
+    let feet = boots(p, feet);
     let height = if p.crouching { 38.0 } else { 47.0 };
     let neck_root = feet + Vec2::from_angle(p.lean).rotate(vec2(0.0, -height));
 
@@ -291,10 +356,27 @@ pub(super) fn draw_hero(state: &GameState, assets: &AssetManager, feet: Vec2) {
     if p.hurt_timer <= 0.0 && p.health > 0 {
         draw_spout(assets, p, feet);
     }
+    let big = state.save_data.wears_big_head();
+    if big && attack_head.is_none() {
+        // Wobbles behind his movements and hides the usual head.
+        let wobble = (state.sim_time * 7.0).sin() * 0.05 - p.vel.x * 0.0004;
+        let shift = vec2(p.facing.sign() * 3.0, -25.0);
+        let at = neck_root + Vec2::from_angle(p.lean).rotate(shift);
+        let pose = Pose {
+            flip,
+            rotation: p.lean + wobble,
+            scale: (BIG_HEAD, BIG_HEAD),
+            ..Default::default()
+        };
+        let open = p.hurt_timer > 0.0 || p.vel.y > 200.0;
+        assets
+            .sheets
+            .draw(Sheet::HeroHead, u32::from(open), at, HEAD_ANCHOR, pose);
+    }
     if let Some((at, dir, open)) = attack_head {
-        draw_flying_head(assets, at, dir, open);
+        draw_flying_head(assets, at, dir, open, if big { BIG_HEAD } else { 1.0 });
         if open {
-            draw_circle_lines(at.x, at.y, 17.0, 1.5, Color::from_rgba(255, 240, 150, 150));
+            draw_impact(assets, at, dir, state.sim_time);
         }
     }
 }

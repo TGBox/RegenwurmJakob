@@ -131,11 +131,25 @@ impl GameState {
                 p.vel.y += FALL_GRAVITY * p.gravity_scale * dt;
                 p.pos += p.vel * dt;
             }
+            match p.kind {
+                ProjectileKind::Dentures => {
+                    Self::hop_dentures(&mut p, dt, &self.level, &self.hills);
+                }
+                ProjectileKind::Sock => Self::steer_sock(&mut p, dt),
+                _ => {}
+            }
 
             let p_rect = p.bounds();
 
             // World collision (except Shockwaves which skim the floor).
-            if p.alive && !matches!(p.kind, ProjectileKind::Shockwave | ProjectileKind::Puddle) {
+            let passes_walls = matches!(
+                p.kind,
+                ProjectileKind::Shockwave
+                    | ProjectileKind::Puddle
+                    | ProjectileKind::Dentures
+                    | ProjectileKind::Sock
+            );
+            if p.alive && !passes_walls {
                 for plat in &self.level.platforms {
                     if plat.kind == PlatformKind::Solid && p_rect.intersects(plat.rect) {
                         if p.kind == ProjectileKind::SoupBomb && !p.from_player {
@@ -181,11 +195,14 @@ impl GameState {
                 // Hit enemies.
                 if p.alive {
                     for enemy in &mut self.level.enemies {
-                        if enemy.alive && p_rect.intersects(enemy.hurtbox()) {
+                        if enemy.alive
+                            && p_rect.intersects(enemy.hurtbox())
+                            && Self::strikes(&p, enemy.hurtbox().center(), dt)
+                        {
                             let killed = enemy.damage(p.damage);
                             let center = enemy.center();
                             let pts = enemy.score_value;
-                            p.alive = false;
+                            Self::spend(&mut p);
                             self.on_enemy_damaged(center, pts, killed);
                             break;
                         }
@@ -197,9 +214,17 @@ impl GameState {
                     && self.boss.active
                     && self.boss.phase != BossPhase::Defeated
                     && p_rect.intersects(self.boss.hurtbox())
+                    && Self::strikes(&p, self.boss.hurtbox().center(), dt)
+                {
+                    Self::spend(&mut p);
+                    boss_hits.push(self.boss.take_damage(p.damage));
+                }
+                if p.kind == ProjectileKind::Sock
+                    && Self::comes_back(&p)
+                    && p_rect.intersects(self.player.hitbox())
                 {
                     p.alive = false;
-                    boss_hits.push(self.boss.take_damage(p.damage));
+                    self.catch_sock();
                 }
             } else if p.alive && !p.from_player && p_rect.intersects(self.player.hitbox()) {
                 p.alive = false;

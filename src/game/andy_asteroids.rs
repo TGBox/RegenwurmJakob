@@ -6,6 +6,8 @@ use super::{GameEvent, InputState};
 /// How long a hit slows Jakob down with and without a shield (seconds).
 const SHIELDED_STUN: f32 = 0.45;
 const BARE_STUN: f32 = 1.0;
+/// Share of the difficulty's pace that the toaster gets.
+const TOASTER_PACE: f32 = 0.8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TunnelObstacleKind {
@@ -63,6 +65,8 @@ pub struct AndyAsteroidsState {
     pub player_won: bool,
     /// Time since the first racer reached the finish.
     pub finish_age: Option<f32>,
+    /// How fast the toaster drives and how many rocks fly, by difficulty.
+    pub pace: f32,
     rng_state: u32,
 }
 
@@ -91,6 +95,7 @@ impl AndyAsteroidsState {
             finished: false,
             player_won: false,
             finish_age: None,
+            pace: 1.0,
             rng_state: 0xABCD_1234,
         }
     }
@@ -177,14 +182,18 @@ impl AndyAsteroidsState {
         self.jim_distance += self.current_speed * dt;
         self.tunnel_scroll += (self.current_speed / self.base_speed) * 2.8 * dt;
 
-        // Psy-Crow flies steadily slightly faster than base speed so boosts/avoiding hits matter!
-        let psycrow_speed = self.base_speed * 1.07;
+        // The toaster is a little faster than Jakob without turbo and hurries when he is ahead,
+        // so the race stays close.
+        let behind = self.jim_distance - self.psycrow_distance;
+        let hurry = (behind / 900.0).clamp(0.0, 0.45);
+        let psycrow_speed = self.base_speed * (1.10 + hurry + (self.pace - 1.0) * TOASTER_PACE);
         self.psycrow_distance += psycrow_speed * dt;
 
         // 4. Spawn approaching asteroids, boost spheres & shield orbs.
         self.spawn_timer -= dt;
         if self.spawn_timer <= 0.0 {
-            self.spawn_timer = if self.boost_timer > 0.0 { 0.24 } else { 0.36 };
+            let pause = if self.boost_timer > 0.0 { 0.24 } else { 0.36 };
+            self.spawn_timer = pause / self.pace;
             let roll = self.next_unit();
             let lane_x = (self.next_unit() * 2.0 - 1.0) * 0.68;
             let lane_y = (self.next_unit() * 2.0 - 1.0) * 0.68;

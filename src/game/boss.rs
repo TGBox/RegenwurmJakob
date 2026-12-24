@@ -85,6 +85,8 @@ pub struct ChuckBoss {
     pub hp: i32,
     pub max_hp: i32,
     pub active: bool,
+    /// Speed by difficulty.
+    pub pace: f32,
     pub phase: BossPhase,
     pub action: BossAction,
     pub action_timer: f32,
@@ -127,6 +129,7 @@ impl ChuckBoss {
             hp: 90,
             max_hp: 90,
             active: false,
+            pace: 1.0,
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 1.0,
@@ -160,6 +163,7 @@ impl ChuckBoss {
             hp: 110,
             max_hp: 110,
             active: false,
+            pace: 1.0,
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 0.85,
@@ -193,6 +197,7 @@ impl ChuckBoss {
             hp: 120,
             max_hp: 120,
             active: false,
+            pace: 1.0,
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 0.85,
@@ -226,6 +231,7 @@ impl ChuckBoss {
             hp: 130,
             max_hp: 130,
             active: false,
+            pace: 1.0,
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 0.85,
@@ -255,6 +261,7 @@ impl ChuckBoss {
             hp: 150,
             max_hp: 150,
             active: false,
+            pace: 1.0,
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 0.9,
@@ -288,6 +295,7 @@ impl ChuckBoss {
             hp: 160,
             max_hp: 160,
             active: false,
+            pace: 1.0,
             phase: BossPhase::Phase1,
             action: BossAction::Intro,
             action_timer: 0.85,
@@ -404,6 +412,7 @@ impl ChuckBoss {
             BossKind::TuberKing => 1.2,
         };
         let speed_mult = base_mult
+            * self.pace
             * match self.phase {
                 BossPhase::Phase1 => 1.0,
                 BossPhase::Phase2 => 1.32,

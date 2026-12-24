@@ -30,8 +30,8 @@ fn cast(theme: StageTheme) -> (&'static [EnemyKind], &'static [EnemyKind]) {
 fn spacing(theme: StageTheme, difficulty: Difficulty) -> Option<f32> {
     let base = match difficulty {
         Difficulty::Easy => return None,
-        Difficulty::Normal => 330.0,
-        Difficulty::Hard => 230.0,
+        Difficulty::Normal => 270.0,
+        Difficulty::Hard => 200.0,
     };
     // The nervous dumpling has to be escorted there, so it stays calmer.
     let calm = if theme == StageTheme::PlanetSurface {

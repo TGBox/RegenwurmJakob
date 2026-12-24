@@ -66,30 +66,29 @@ pub(super) fn draw_set_pieces(state: &GameState, assets: &AssetManager) {
     for hook in &state.level.whip_hooks {
         let at = vec2(hook.pos.x, hook.pos.y);
         scenery::draw_chain(assets, at - vec2(0.0, 110.0), at);
-        if hook.active_highlight > 0.0 {
-            draw_circle_lines(
+        // The handle in reach begs to be grabbed.
+        let eager = hook.active_highlight;
+        let size = 1.0 + 0.22 * eager * (state.sim_time * 9.0).sin().abs();
+        let pose = Pose {
+            scale: (size, size),
+            rotation: 0.35 * eager * (state.sim_time * 13.0).sin(),
+            ..Default::default()
+        };
+        if hook.active_highlight > 0.0 && state.player.swing.is_none() {
+            draw_key_prompt(
+                state,
+                assets,
+                KeyPrompt::Head,
                 hook.pos.x,
-                hook.pos.y + 6.0,
-                18.0 + (state.sim_time * 8.0).sin() * 2.0,
-                2.0,
-                Color::from_rgba(255, 145, 210, (hook.active_highlight * 230.0) as u8),
+                hook.pos.y + 44.0,
             );
-            if state.player.swing.is_none() {
-                draw_key_prompt(
-                    state,
-                    assets,
-                    KeyPrompt::Head,
-                    hook.pos.x,
-                    hook.pos.y + 44.0,
-                );
-            }
         }
         assets.sheets.draw(
             Sheet::Props,
             3,
-            vec2(hook.pos.x, hook.pos.y + 8.0),
-            vec2(32.0, 38.0),
-            Pose::default(),
+            vec2(hook.pos.x, hook.pos.y - 10.0),
+            vec2(32.0, 20.0),
+            pose,
         );
     }
 

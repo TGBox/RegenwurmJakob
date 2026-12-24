@@ -48,6 +48,38 @@ const THROW_HIGH: Vec2 = Vec2::new(120.0, -410.0);
 const DROP_HOP_SPEED: f32 = 205.0;
 const JOIN_REACH: f32 = 26.0;
 pub const REGROW_TIME: f32 = 1.1;
+/// How high a trampoline mushroom throws the whole worm, his light front half and the rear half.
+const BOUNCE_WHOLE: f32 = 76.0;
+const BOUNCE_FRONT: f32 = 128.0;
+const BOUNCE_TAIL: f32 = 120.0;
+/// Sideways speed the rear half keeps when it bounces.
+const BOUNCE_GRIP: f32 = 0.6;
+/// How long the crust carries the whole worm.
+const CRUST_HOLD: f32 = 0.14;
+
+// --- Blowing flower ---
+const WIND_ACCEL: f32 = 2600.0;
+const WIND_FRONT_SPEED: f32 = 190.0;
+const WIND_TAIL_SPEED: f32 = 95.0;
+/// The rear half gets going slowly, so Jakob can hop on top of it.
+const WIND_TAIL_ACCEL: f32 = 260.0;
+/// A thrown rear half that crosses the wind is shot far up.
+const WIND_THROW_SPEED: f32 = 430.0;
+/// How far below the end of the wind a body hovers.
+const HOVER_DEPTH: f32 = 8.0;
+/// Slower than this, the rear half stays in the wind instead of being blown across.
+const HOVER_CATCH: f32 = 30.0;
+
+// --- Raft ---
+/// How deep the floating rear half lies in the water.
+const RAFT_DRAUGHT: f32 = 2.5;
+/// Slow current that carries an empty raft.
+const RAFT_DRIFT: f32 = 20.0;
+/// Share of a throw's speed that is left after the splash.
+const SPLASH_GRIP: f32 = 0.2;
+/// Speed with Jakob on board.
+const RAFT_SPEED: f32 = 58.0;
+
 /// Time the front half needs to dig through one tile of loose soil.
 pub const DIG_TIME: f32 = 0.16;
 
@@ -82,6 +114,11 @@ fn body_rect(feet: Vec2, size: Vec2) -> Rect {
     Rect::new(feet.x - size.x * 0.5, feet.y - size.y, size.x, size.y)
 }
 
+/// Speed the wind gives a body: up to its end, where the body hovers.
+fn wind_speed(feet_y: f32, top: f32, fastest: f32) -> f32 {
+    ((top + HOVER_DEPTH - feet_y) * 6.0).clamp(-fastest, fastest)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Worm {
     /// Middle of the bottom edge.
@@ -105,6 +142,12 @@ pub struct Worm {
     wait_for_down_release: bool,
     coyote: f32,
     jump_buffer: f32,
+    /// Thrown up by a trampoline: letting go of the jump key does not shorten the flight.
+    flung: bool,
+    /// The wind carries him right now.
+    in_wind: bool,
+    /// Time the whole worm has been standing on crust.
+    crust_time: f32,
 }
 
 impl Worm {
@@ -126,6 +169,9 @@ impl Worm {
             wait_for_down_release: false,
             coyote: 0.0,
             jump_buffer: 0.0,
+            flung: false,
+            in_wind: false,
+            crust_time: 0.0,
         }
     }
 
@@ -149,6 +195,7 @@ pub struct Tail {
     pub on_ground: bool,
     /// Spring compression after Jakob jumped off (visual only).
     pub squash: f32,
+    pub in_wind: bool,
 }
 
 impl Tail {
@@ -156,15 +203,70 @@ impl Tail {
         body_rect(self.feet, TAIL_SIZE)
     }
 
-    fn step(&mut self, room: &Room, dt: f32) {
+    /// `ridden`: Jakob sits on it, which makes a floating rear half travel.
+    fn step(&mut self, room: &mut Room, ridden: bool, dt: f32) -> TailHit {
         self.squash = approach(self.squash, 0.0, 4.0 * dt);
+        if let Some(surface) = room.water_surface(Vec2::new(self.feet.x, self.feet.y - 1.0)) {
+            let splash = !self.on_ground;
+            self.on_ground = true;
+            if splash {
+                self.vel.x *= SPLASH_GRIP;
+            }
+            let speed = if ridden { RAFT_SPEED } else { RAFT_DRIFT };
+            self.vel.x = approach(self.vel.x, speed, 260.0 * dt);
+            self.vel.y = (surface + RAFT_DRAUGHT - self.feet.y) * 9.0;
+            move_body(room, &mut self.feet, &mut self.vel, TAIL_SIZE, dt);
+            return if splash {
+                TailHit::Water
+            } else {
+                TailHit::Nothing
+            };
+        }
+        if let Some(top) = room.wind_top(self.feet) {
+            let speed = wind_speed(self.feet.y, top, WIND_TAIL_SPEED);
+            self.on_ground = self.vel.x.abs() < HOVER_CATCH;
+            if self.on_ground {
+                self.vel = Vec2::new(0.0, approach(self.vel.y, speed, WIND_TAIL_ACCEL * dt));
+            } else {
+                self.vel.y = approach(self.vel.y, -WIND_THROW_SPEED, WIND_ACCEL * dt);
+            }
+            move_body(room, &mut self.feet, &mut self.vel, TAIL_SIZE, dt);
+            let entered = !std::mem::replace(&mut self.in_wind, true);
+            return if entered {
+                TailHit::Wind
+            } else {
+                TailHit::Nothing
+            };
+        }
+        self.in_wind = false;
         self.vel.y = (self.vel.y + TAIL_GRAVITY * dt).min(MAX_FALL_SPEED);
         if self.on_ground {
             self.vel.x = approach(self.vel.x, 0.0, TAIL_GROUND_FRICTION * dt);
         }
+        let prev_bottom = self.feet.y;
+        let falling = self.vel.y > 60.0;
         let hit = move_body(room, &mut self.feet, &mut self.vel, TAIL_SIZE, dt);
         self.on_ground = hit.floor;
+        if falling {
+            if let Some(bouncer) = room.bouncer_under(self.rect(), prev_bottom) {
+                bouncer.squash = 1.0;
+                self.feet.y = bouncer.rect.y;
+                self.vel.y = -(2.0 * TAIL_GRAVITY * BOUNCE_TAIL).sqrt();
+                self.vel.x *= BOUNCE_GRIP;
+                self.on_ground = false;
+                return TailHit::Bouncer;
+            }
+        }
+        TailHit::Nothing
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TailHit {
+    Nothing,
+    Water,
+    Bouncer,
+    Wind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -389,11 +491,12 @@ impl GardenState {
     }
 
     fn mole_speed(&self) -> f32 {
-        match self.difficulty {
+        let speed = match self.difficulty {
             Difficulty::Easy => MOLE_SPEED * 0.75,
             Difficulty::Normal => MOLE_SPEED,
             Difficulty::Hard => MOLE_SPEED * 1.2,
-        }
+        };
+        speed * self.room.mole_pace
     }
 
     /// Collected and existing dewdrops of the current room.
@@ -466,6 +569,7 @@ impl GardenState {
             if self.dead_timer <= 0.0 {
                 self.worm = Worm::new(self.checkpoint);
                 self.tail = None;
+                self.room.mend_crust(&self.pristine);
                 self.respawn_enemies();
             }
             return;
@@ -474,9 +578,8 @@ impl GardenState {
         self.update_split_and_join(dt, input, events);
         self.update_digging(dt, input, events);
         self.update_worm(dt, input, events);
-        if let Some(tail) = &mut self.tail {
-            tail.step(&self.room, dt);
-        }
+        self.update_tail(dt, events);
+        self.update_crust(dt, events);
         self.update_beetles(dt, events);
         self.update_mole(dt, events);
         if self.dead_timer > 0.0 {
@@ -583,6 +686,7 @@ impl GardenState {
             vel: Vec2::new(0.0, self.worm.vel.y.max(0.0)),
             on_ground: self.worm.on_ground,
             squash: 0.0,
+            in_wind: false,
         });
         self.worm.whole = false;
         self.worm.aiming = false;
@@ -604,6 +708,7 @@ impl GardenState {
             vel: Vec2::new(speed.x * self.worm.facing.sign(), speed.y),
             on_ground: false,
             squash: 0.0,
+            in_wind: false,
         }
     }
 
@@ -611,9 +716,11 @@ impl GardenState {
     pub fn throw_preview(&self, high: bool) -> Vec<Vec2> {
         const PREVIEW_DT: f32 = 1.0 / 120.0;
         let mut tail = self.launch_tail(high);
+        // Mushrooms are pressed only in this copy.
+        let mut room = self.room.clone();
         let mut path = Vec::new();
-        for i in 0..240 {
-            tail.step(&self.room, PREVIEW_DT);
+        for i in 0..400 {
+            tail.step(&mut room, false, PREVIEW_DT);
             if i % 6 == 0 || tail.on_ground {
                 path.push(tail.rect().center());
             }
@@ -704,16 +811,35 @@ impl GardenState {
                 events.push(GameEvent::Jump);
             }
         }
-        if input.jump_released && worm.vel.y < 0.0 {
+        if input.jump_released && worm.vel.y < 0.0 && !worm.flung {
             worm.vel.y *= JUMP_CUT;
         }
+        worm.flung &= worm.vel.y < 0.0;
 
         let gravity = if worm.vel.y > 0.0 {
             FALL_GRAVITY
         } else {
             RISE_GRAVITY
         };
-        worm.vel.y = (worm.vel.y + gravity * dt).min(MAX_FALL_SPEED);
+        // The rear half below him keeps the wind off, and the whole worm is too heavy for it.
+        let wind = self.room.wind_top(worm.feet);
+        let shielded = self.tail.as_ref().is_some_and(|t| {
+            let same_wind = self.room.wind_top(t.feet) == wind;
+            same_wind && (t.feet.x - worm.feet.x).abs() < TILE && t.feet.y > worm.feet.y
+        });
+        let lifting = wind.filter(|_| !worm.whole && !shielded);
+        if lifting.is_some() && !worm.in_wind {
+            events.push(GameEvent::WindGust);
+        }
+        worm.in_wind = lifting.is_some();
+        match lifting {
+            Some(top) => {
+                let speed = wind_speed(worm.feet.y, top, WIND_FRONT_SPEED);
+                worm.vel.y = approach(worm.vel.y, speed, WIND_ACCEL * dt);
+                worm.flung = true;
+            }
+            None => worm.vel.y = (worm.vel.y + gravity * dt).min(MAX_FALL_SPEED),
+        }
 
         let was_on_ground = worm.on_ground;
         let fall_speed = worm.vel.y;
@@ -736,7 +862,11 @@ impl GardenState {
                 && prev_bottom <= top + 3.0
                 && worm.feet.y >= top;
             if lands {
-                worm.feet.y = top;
+                // Lifted right below the ceiling, there may be no room left above it.
+                let on_top = Vec2::new(worm.feet.x, top);
+                if !self.room.blocks(body_rect(on_top, size)) {
+                    worm.feet = on_top;
+                }
                 worm.vel.y = 0.0;
                 if !was_on_ground {
                     worm.vel.x *= TAIL_LANDING_GRIP;
@@ -748,10 +878,76 @@ impl GardenState {
             worm.on_tail = false;
         }
 
+        if fall_speed > 60.0 {
+            if let Some(bouncer) = self.room.bouncer_under(worm.rect(), prev_bottom) {
+                bouncer.squash = 1.0;
+                worm.feet.y = bouncer.rect.y;
+                let height = if worm.whole {
+                    BOUNCE_WHOLE
+                } else {
+                    BOUNCE_FRONT
+                };
+                worm.vel.y = -(2.0 * RISE_GRAVITY * height).sqrt();
+                worm.flung = true;
+                worm.on_ground = false;
+                worm.on_tail = false;
+                worm.coyote = 0.0;
+                worm.squash = 1.0;
+                events.push(GameEvent::TailSpring);
+                return;
+            }
+        }
+
         if worm.on_ground && !was_on_ground && fall_speed > 170.0 {
             worm.squash = 0.7;
+            // A hard landing breaks the crust at once.
+            worm.crust_time = CRUST_HOLD;
             let feet = worm.feet;
             self.burst(feet, 4, [150, 115, 85]);
+        }
+    }
+
+    fn update_tail(&mut self, dt: f32, events: &mut Vec<GameEvent>) {
+        for bouncer in &mut self.room.bouncers {
+            bouncer.squash = approach(bouncer.squash, 0.0, 5.0 * dt);
+        }
+        let ridden = self.worm.on_tail && self.worm.on_ground;
+        let Some(tail) = &mut self.tail else {
+            return;
+        };
+        let before = tail.feet;
+        match tail.step(&mut self.room, ridden, dt) {
+            TailHit::Nothing => {}
+            TailHit::Water => events.push(GameEvent::Splash),
+            TailHit::Bouncer => events.push(GameEvent::TailSpring),
+            TailHit::Wind => events.push(GameEvent::WindGust),
+        }
+        if ridden {
+            // The raft takes its passenger along, unless something is in his way.
+            let feet = self.worm.feet + (tail.feet - before);
+            if !self.room.blocks(body_rect(feet, self.worm.size())) {
+                self.worm.feet = feet;
+            } else if tail.feet.y < before.y {
+                // His head is at the ceiling, so nobody rises any further.
+                tail.feet.y = before.y;
+            }
+        }
+    }
+
+    /// The crust carries both halves but not the whole worm.
+    fn update_crust(&mut self, dt: f32, events: &mut Vec<GameEvent>) {
+        let below = self.below_worm();
+        if !(self.worm.whole && self.worm.on_ground && self.room.touches_crust(below)) {
+            self.worm.crust_time = 0.0;
+            return;
+        }
+        self.worm.crust_time += dt;
+        if self.worm.crust_time >= CRUST_HOLD {
+            self.worm.crust_time = 0.0;
+            for center in self.room.break_crust(below) {
+                self.burst(center, 7, [214, 182, 164]);
+            }
+            events.push(GameEvent::SoilDug);
         }
     }
 
@@ -924,6 +1120,11 @@ impl GardenState {
             events.push(GameEvent::CheckpointActivated);
         }
 
+        if self.room.touches_water(body) {
+            events.push(GameEvent::Splash);
+            self.die(events);
+            return;
+        }
         if self.room.touches_thorns(body) {
             self.die(events);
             return;
@@ -966,6 +1167,7 @@ impl GardenState {
             vel: Vec2::new(-away * 40.0, -110.0),
             on_ground: false,
             squash: 0.0,
+            in_wind: false,
         });
         self.worm.whole = false;
         self.worm.aiming = false;
@@ -1001,6 +1203,11 @@ impl GardenState {
         self.effects
             .spawn_floating_text(Vec2::new(feet.x, feet.y - 30.0), text, color, 0.9);
     }
+}
+
+/// Name of one built-in room.
+pub fn room_title(index: usize) -> String {
+    Room::load(index).map_or_else(|_| String::new(), |room| room.title)
 }
 
 /// Number of dewdrops hidden in one built-in room.

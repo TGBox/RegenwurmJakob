@@ -143,7 +143,7 @@ impl GameState {
     }
 
     pub(super) fn step_settings_menu(&mut self, input: &InputState) {
-        const ITEM_COUNT: usize = 7;
+        const ITEM_COUNT: usize = 10;
         if self.back_pressed(input) {
             self.screen = self.settings_return_screen;
             self.menu_cursor = 0;
@@ -210,11 +210,21 @@ impl GameState {
                         self.events.push(GameEvent::CompactorSlam);
                     }
                 }
-                5 if input.confirm_pressed => {
+                5 => {
+                    self.display.toggle_retro_4_3();
+                }
+                6 => {
+                    self.display.toggle_crt_scanlines();
+                }
+                7 if self.save_data.gnomes_found() >= gnomes::FOR_BIG_HEAD => {
+                    self.save_data.settings.big_head ^= true;
+                    self.save_dirty = true;
+                }
+                8 if input.confirm_pressed => {
                     self.request_asset_reload = true;
                     self.events.push(GameEvent::AssetReloaded);
                 }
-                6 if input.confirm_pressed => {
+                9 if input.confirm_pressed => {
                     self.screen = self.settings_return_screen;
                     self.menu_cursor = 0;
                 }
